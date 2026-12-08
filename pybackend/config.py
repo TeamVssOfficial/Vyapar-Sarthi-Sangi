@@ -6,10 +6,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = BASE_DIR.parent
 
-# Load configuration from backend/.env if available
-backend_env = PROJECT_DIR / "backend" / ".env"
-if backend_env.is_file():
-    load_dotenv(backend_env)
+# Load configuration from pybackend/.env, backend/.env, or project root .env if available
+for _env_file in (BASE_DIR / ".env", PROJECT_DIR / "backend" / ".env", PROJECT_DIR / ".env"):
+    if _env_file.is_file():
+        load_dotenv(_env_file)
 
 
 class Settings(BaseSettings):

@@ -11,10 +11,11 @@ from email.mime.text import MIMEText
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Ensure backend/.env variables are loaded
-_env_path = Path(__file__).resolve().parent.parent.parent / "backend" / ".env"
-if _env_path.is_file():
-    load_dotenv(_env_path)
+# Ensure .env variables are loaded from pybackend/.env, backend/.env, or project root .env
+_root_dir = Path(__file__).resolve().parent.parent.parent
+for _candidate in (_root_dir / "pybackend" / ".env", _root_dir / "backend" / ".env", _root_dir / ".env"):
+    if _candidate.is_file():
+        load_dotenv(_candidate)
 
 
 def get_email_config() -> dict:
@@ -44,6 +45,8 @@ def get_email_config() -> dict:
     ).strip()
 
     resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    brevo_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    webhook_url = (os.getenv("EMAIL_WEBHOOK_URL") or "").strip()
 
     return {
         "host": host,
@@ -52,6 +55,8 @@ def get_email_config() -> dict:
         "password": password,
         "from_addr": from_addr,
         "resend_api_key": resend_key,
+        "brevo_api_key": brevo_key,
+        "webhook_url": webhook_url,
     }
 
 
@@ -124,7 +129,30 @@ def send_otp_email_with_status(to_email: str, otp_code: str, name: str = "", pur
     print(f"  Purpose: {purpose.upper()} | Generated 6-Digit OTP: >>> {otp_code} <<<")
     print(f"============================================================\n")
 
-    # Option 1: HTTPS Email API (Resend) - never blocked by cloud SMTP firewalls
+    # Option 1: HTTPS Email API (Brevo - 300 free emails/day, works with Gmail sender on Render)
+    if cfg["brevo_api_key"]:
+        try:
+            sender_email = cfg["username"] or "no-reply@vyaparsarthi.com"
+            resp = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": cfg["brevo_api_key"], "Content-Type": "application/json"},
+                json={
+                    "sender": {"name": "Vyapar Verse", "email": sender_email},
+                    "to": [{"email": to_email, "name": name or to_email}],
+                    "subject": subject,
+                    "htmlContent": html_content,
+                    "textContent": plain_text,
+                },
+                timeout=12.0,
+            )
+            if 200 <= resp.status_code < 300:
+                print(f"[EMAIL_SERVICE] Dispatched OTP via Brevo HTTPS API to {to_email}")
+                return True, "sent_via_brevo"
+            print(f"[EMAIL_SERVICE] Brevo API returned {resp.status_code}: {resp.text}")
+        except Exception as e:
+            print(f"[EMAIL_SERVICE] Brevo API failed: {e}")
+
+    # Option 2: HTTPS Email API (Resend) - never blocked by cloud SMTP firewalls
     if cfg["resend_api_key"]:
         try:
             resp = httpx.post(
@@ -146,7 +174,23 @@ def send_otp_email_with_status(to_email: str, otp_code: str, name: str = "", pur
         except Exception as e:
             print(f"[EMAIL_SERVICE] Resend API failed: {e}")
 
-    # Option 2: SMTP (Gmail / Custom)
+    # Option 3: HTTPS Google Apps Script / Webhook Relay
+    if cfg["webhook_url"]:
+        try:
+            resp = httpx.post(
+                cfg["webhook_url"],
+                json={"to": to_email, "subject": subject, "html": html_content, "text": plain_text},
+                follow_redirects=True,
+                timeout=15.0,
+            )
+            if 200 <= resp.status_code < 300:
+                print(f"[EMAIL_SERVICE] Dispatched OTP via HTTPS Webhook to {to_email}")
+                return True, "sent_via_webhook"
+            print(f"[EMAIL_SERVICE] Webhook returned {resp.status_code}: {resp.text}")
+        except Exception as e:
+            print(f"[EMAIL_SERVICE] Webhook failed: {e}")
+
+    # Option 4: SMTP (Gmail / Custom)
     if not cfg["username"] or not cfg["password"]:
         msg = "EMAIL_USERNAME or EMAIL_PASSWORD is not configured in environment variables."
         print(f"[EMAIL_SERVICE] {msg}")
