@@ -175,6 +175,7 @@ def send_otp_email_with_status(to_email: str, otp_code: str, name: str = "", pur
             print(f"[EMAIL_SERVICE] Resend API failed: {e}")
 
     # Option 3: HTTPS Google Apps Script / Webhook Relay
+    webhook_err = None
     if cfg["webhook_url"]:
         try:
             resp = httpx.post(
@@ -186,13 +187,15 @@ def send_otp_email_with_status(to_email: str, otp_code: str, name: str = "", pur
             if 200 <= resp.status_code < 300:
                 print(f"[EMAIL_SERVICE] Dispatched OTP via HTTPS Webhook to {to_email}")
                 return True, "sent_via_webhook"
-            print(f"[EMAIL_SERVICE] Webhook returned {resp.status_code}: {resp.text}")
+            webhook_err = f"Apps Script Webhook returned HTTP {resp.status_code} (check 'Who has access: Anyone' in Apps Script deployment)"
+            print(f"[EMAIL_SERVICE] {webhook_err}: {resp.text[:200]}")
         except Exception as e:
-            print(f"[EMAIL_SERVICE] Webhook failed: {e}")
+            webhook_err = f"Apps Script Webhook failed: {e}"
+            print(f"[EMAIL_SERVICE] {webhook_err}")
 
     # Option 4: SMTP (Gmail / Custom)
     if not cfg["username"] or not cfg["password"]:
-        msg = "EMAIL_USERNAME or EMAIL_PASSWORD is not configured in environment variables."
+        msg = webhook_err or "EMAIL_USERNAME or EMAIL_PASSWORD is not configured in environment variables."
         print(f"[EMAIL_SERVICE] {msg}")
         return False, msg
 
