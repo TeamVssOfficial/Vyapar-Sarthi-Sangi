@@ -1,9 +1,11 @@
 """
 Vyapar Verse (VSS AI) — Email OTP Service
-Enterprise SMTP email dispatcher for OTP verification, password resets, and audit notifications.
+Enterprise SMTP & HTTPS email dispatcher for OTP verification, password resets, and audit notifications.
 """
 import smtplib
+import ssl
 import os
+import httpx
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -15,28 +17,46 @@ if _env_path.is_file():
     load_dotenv(_env_path)
 
 
-def get_email_config():
+def get_email_config() -> dict:
+    username = (
+        os.getenv("EMAIL_USERNAME")
+        or os.getenv("SMTP_USER")
+        or os.getenv("SMTP_USERNAME")
+        or ""
+    ).strip()
+    password = (
+        os.getenv("EMAIL_PASSWORD")
+        or os.getenv("SMTP_PASS")
+        or os.getenv("SMTP_PASSWORD")
+        or ""
+    ).replace(" ", "").strip()
+    host = (os.getenv("EMAIL_HOST") or os.getenv("SMTP_HOST") or "smtp.gmail.com").strip()
+    port_raw = os.getenv("EMAIL_PORT") or os.getenv("SMTP_PORT") or "587"
+    try:
+        port = int(port_raw)
+    except (ValueError, TypeError):
+        port = 587
+
+    from_addr = (
+        os.getenv("EMAIL_FROM")
+        or os.getenv("SMTP_FROM")
+        or (f"Vyapar Verse <{username}>" if username else "Vyapar Verse <no-reply@vyaparsarthi.com>")
+    ).strip()
+
+    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+
     return {
-        "host": os.getenv("EMAIL_HOST", "smtp.gmail.com"),
-        "port": int(os.getenv("EMAIL_PORT", 587)),
-        "username": os.getenv("EMAIL_USERNAME", ""),
-        "password": os.getenv("EMAIL_PASSWORD", "").replace(" ", ""),
-        "from_addr": os.getenv("EMAIL_FROM", "Vyapar Verse <no-reply@vyaparsarthi.com>")
+        "host": host,
+        "port": port,
+        "username": username,
+        "password": password,
+        "from_addr": from_addr,
+        "resend_api_key": resend_key,
     }
 
 
-def send_otp_email(to_email: str, otp_code: str, name: str = "", purpose: str = "signup") -> bool:
-    """
-    Sends a beautifully formatted enterprise OTP email.
-    If SMTP network transmission is blocked (e.g. sandbox or offline),
-    logs the OTP code to terminal stdout for local developer convenience.
-    """
-    cfg = get_email_config()
-    subject = "Verify Your Vyapar Verse Account — One-Time Password" if purpose == "signup" else "Password Reset Request — Vyapar Verse"
-    heading = "Email Verification" if purpose == "signup" else "Reset Your Password"
-    action_text = "complete your enterprise account registration" if purpose == "signup" else "reset your account password"
-
-    html_content = f"""
+def _build_otp_html(otp_code: str, name: str, heading: str, action_text: str) -> str:
+    return f"""
     <!DOCTYPE html>
     <html>
     <head>
@@ -84,37 +104,102 @@ def send_otp_email(to_email: str, otp_code: str, name: str = "", purpose: str = 
     </html>
     """
 
-    # Always log to stdout so developers/users can verify immediately in terminal
+
+def send_otp_email_with_status(to_email: str, otp_code: str, name: str = "", purpose: str = "signup") -> tuple[bool, str]:
+    """
+    Sends an enterprise OTP email and returns (delivered: bool, reason: str).
+    Tries HTTPS Resend API (if configured), then primary SMTP (587 STARTTLS),
+    with automatic fallback to SMTP_SSL (port 465).
+    """
+    cfg = get_email_config()
+    subject = "Verify Your Vyapar Verse Account — One-Time Password" if purpose == "signup" else "Password Reset Request — Vyapar Verse"
+    heading = "Email Verification" if purpose == "signup" else "Reset Your Password"
+    action_text = "complete your enterprise account registration" if purpose == "signup" else "reset your account password"
+    html_content = _build_otp_html(otp_code, name, heading, action_text)
+    plain_text = f"Your Vyapar Verse OTP verification code is: {otp_code}. Valid for 5 minutes."
+
+    # Always log to stdout for local/server diagnostics
     print(f"\n============================================================")
     print(f"  [VSS EMAIL OTP SERVICE] => To: {to_email}")
     print(f"  Purpose: {purpose.upper()} | Generated 6-Digit OTP: >>> {otp_code} <<<")
     print(f"============================================================\n")
 
+    # Option 1: HTTPS Email API (Resend) - never blocked by cloud SMTP firewalls
+    if cfg["resend_api_key"]:
+        try:
+            resp = httpx.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {cfg['resend_api_key']}", "Content-Type": "application/json"},
+                json={
+                    "from": cfg["from_addr"],
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html_content,
+                    "text": plain_text,
+                },
+                timeout=12.0,
+            )
+            if 200 <= resp.status_code < 300:
+                print(f"[EMAIL_SERVICE] Dispatched OTP via Resend HTTPS API to {to_email}")
+                return True, "sent_via_resend"
+            print(f"[EMAIL_SERVICE] Resend API returned {resp.status_code}: {resp.text}")
+        except Exception as e:
+            print(f"[EMAIL_SERVICE] Resend API failed: {e}")
+
+    # Option 2: SMTP (Gmail / Custom)
     if not cfg["username"] or not cfg["password"]:
-        print("[EMAIL_SERVICE] Note: EMAIL_USERNAME or EMAIL_PASSWORD not fully set in .env. Falling back to local console OTP delivery.")
-        return True
+        msg = "EMAIL_USERNAME or EMAIL_PASSWORD is not configured in environment variables."
+        print(f"[EMAIL_SERVICE] {msg}")
+        return False, msg
 
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = cfg["from_addr"]
+    msg["To"] = to_email
+    msg.attach(MIMEText(plain_text, "plain"))
+    msg.attach(MIMEText(html_content, "html"))
+    raw_msg = msg.as_string()
+    envelope_sender = cfg["username"]
+
+    last_err = None
+
+    # Attempt primary port (e.g. 587 STARTTLS) or 465 SSL
     try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = cfg["from_addr"]
-        msg["To"] = to_email
-
-        part_text = MIMEText(f"Your Vyapar Verse OTP verification code is: {otp_code}. Valid for 5 minutes.", "plain")
-        part_html = MIMEText(html_content, "html")
-        msg.attach(part_text)
-        msg.attach(part_html)
-
-        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=5.0) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(cfg["username"], cfg["password"])
-            server.sendmail(cfg["from_addr"], [to_email], msg.as_string())
-
-        print(f"[EMAIL_SERVICE] Successfully dispatched OTP email to {to_email}")
-        return True
+        if cfg["port"] == 465:
+            ctx = ssl.create_default_context()
+            with smtplib.SMTP_SSL(cfg["host"], 465, timeout=15.0, context=ctx) as server:
+                server.login(cfg["username"], cfg["password"])
+                server.sendmail(envelope_sender, [to_email], raw_msg)
+        else:
+            with smtplib.SMTP(cfg["host"], cfg["port"], timeout=15.0) as server:
+                server.ehlo()
+                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+                server.login(cfg["username"], cfg["password"])
+                server.sendmail(envelope_sender, [to_email], raw_msg)
+        print(f"[EMAIL_SERVICE] Successfully dispatched OTP email to {to_email} via {cfg['host']}:{cfg['port']}")
+        return True, "sent_via_smtp"
     except Exception as e:
-        print(f"[EMAIL_SERVICE] SMTP dispatch notice (handled gracefully): {e}")
-        # Return True because OTP was generated, hashed, and logged so workflow never hangs
-        return True
+        last_err = e
+        print(f"[EMAIL_SERVICE] Primary SMTP {cfg['host']}:{cfg['port']} failed: {e}")
+
+    # Automatic fallback to port 465 (SMTP_SSL) if primary was not 465
+    if cfg["port"] != 465:
+        try:
+            ctx = ssl.create_default_context()
+            with smtplib.SMTP_SSL(cfg["host"], 465, timeout=15.0, context=ctx) as server:
+                server.login(cfg["username"], cfg["password"])
+                server.sendmail(envelope_sender, [to_email], raw_msg)
+            print(f"[EMAIL_SERVICE] Successfully dispatched OTP email to {to_email} via {cfg['host']}:465 (SSL fallback)")
+            return True, "sent_via_smtp_ssl_465"
+        except Exception as e2:
+            last_err = e2
+            print(f"[EMAIL_SERVICE] Fallback SMTP_SSL 465 also failed: {e2}")
+
+    return False, f"SMTP delivery failed: {last_err}"
+
+
+def send_otp_email(to_email: str, otp_code: str, name: str = "", purpose: str = "signup") -> bool:
+    """Backward-compatible wrapper returning boolean delivery status."""
+    delivered, _ = send_otp_email_with_status(to_email=to_email, otp_code=otp_code, name=name, purpose=purpose)
+    return delivered

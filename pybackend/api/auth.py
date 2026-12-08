@@ -12,7 +12,7 @@ from auth.security import hash_password, verify_password, create_access_token
 from auth.dependencies import get_current_user
 from config import settings, PROJECT_DIR
 from storage_manager import get_user_storage_dirs, save_encrypted_dataset, load_encrypted_dataframe
-from services.email_service import send_otp_email
+from services.email_service import send_otp_email, send_otp_email_with_status
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -161,11 +161,20 @@ def register(req: RegisterRequest, response: Response, db: Session = Depends(get
     db.commit()
 
     # 4. Dispatch Email OTP
-    send_otp_email(to_email=clean_email, otp_code=otp_code, name=req.name.strip(), purpose="signup")
+    email_sent, delivery_note = send_otp_email_with_status(
+        to_email=clean_email, otp_code=otp_code, name=req.name.strip(), purpose="signup"
+    )
+
+    msg = (
+        f"Verification code sent to {clean_email}. Please enter the 6-digit OTP."
+        if email_sent
+        else f"OTP generated, but email delivery failed ({delivery_note}). Check SMTP settings or server logs."
+    )
 
     return {
         "status": "otp_required",
-        "message": f"Verification code sent to {clean_email}. Please enter the 6-digit OTP.",
+        "email_sent": email_sent,
+        "message": msg,
         "email": clean_email
     }
 
@@ -301,11 +310,20 @@ def resend_otp(req: ResendOTPRequest, db: Session = Depends(get_db)):
     db.add(otp_record)
     db.commit()
 
-    send_otp_email(to_email=clean_email, otp_code=otp_code, name=user.name, purpose=req.purpose)
+    email_sent, delivery_note = send_otp_email_with_status(
+        to_email=clean_email, otp_code=otp_code, name=user.name, purpose=req.purpose
+    )
+
+    msg = (
+        f"A new verification code has been dispatched to {clean_email}."
+        if email_sent
+        else f"New OTP generated, but email delivery failed ({delivery_note})."
+    )
 
     return {
         "status": "resent",
-        "message": f"A new verification code has been dispatched to {clean_email}."
+        "email_sent": email_sent,
+        "message": msg
     }
 
 
@@ -340,11 +358,20 @@ def forgot_password(req: ForgotPasswordRequest, db: Session = Depends(get_db)):
     db.add(otp_record)
     db.commit()
 
-    send_otp_email(to_email=clean_email, otp_code=otp_code, name=user.name, purpose="forgot_password")
+    email_sent, delivery_note = send_otp_email_with_status(
+        to_email=clean_email, otp_code=otp_code, name=user.name, purpose="forgot_password"
+    )
+
+    msg = (
+        f"If an account exists for {clean_email}, a password reset code has been sent."
+        if email_sent
+        else f"Reset OTP generated, but email delivery failed ({delivery_note})."
+    )
 
     return {
         "status": "otp_sent",
-        "message": f"If an account exists for {clean_email}, a password reset code has been sent."
+        "email_sent": email_sent,
+        "message": msg
     }
 
 
