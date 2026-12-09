@@ -363,12 +363,13 @@ export async function renderSubscription(container) {
         if (renBtn) renBtn.onclick = () => handleStartPayment(bizPlan);
 
       } else if (status === "ACTIVE") {
-        statusBadge.innerText = "● Vyapar Business Active (Paid)";
+        const activePlanTitle = sub.plan_name || "Vyapar Business";
+        statusBadge.innerText = `● ${activePlanTitle} Active (Paid)`;
         statusBadge.style.background = "#FEF3C7";
         statusBadge.style.color = "#B45309";
 
-        planTitle.innerText = "Vyapar Business Enterprise License";
-        planDesc.innerText = "Your commercial subscription is fully active. Enjoy unlimited neural queries, automated pipelines, and continuous backups.";
+        planTitle.innerText = `${activePlanTitle} License`;
+        planDesc.innerText = `Your ${activePlanTitle} subscription is active. Enjoy AI assistance, automated pipelines, and local-first business tools.`;
 
         expiryDateVal.innerText = sub.period_end_ist || "Active";
         daysRemVal.innerText = `${sub.days_remaining} Days in Current Period`;

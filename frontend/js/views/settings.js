@@ -72,7 +72,7 @@ export async function renderSettings(container) {
             <h3 class="text-base font-bold text-[#14233D] brand-font">Business Workspaces</h3>
             <p class="text-xs text-slate-500">Switch active commercial workspace or register a new subsidiary business unit.</p>
           </div>
-          <button id="btn-show-new-biz" class="bg-[#14233D] hover:bg-[#0C1729] text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+          <button id="btn-show-new-biz" class="btn btn-primary" style="background: #14233D; color: #FFFFFF; padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; border: none; cursor: pointer;">
             <i data-lucide="plus" class="w-3.5 h-3.5 text-[#E99A3A]"></i> Create Workspace
           </button>
         </div>
@@ -153,6 +153,24 @@ export async function renderSettings(container) {
     document.getElementById("user-role-val").innerText = u.role || "User";
 
     await renderWorkspaces();
+
+    // Load live Subscription & Free Trial Status
+    try {
+      const sub = await API.getCurrentSubscription();
+      const planEl = document.getElementById("settings-sub-plan-val");
+      const statusEl = document.getElementById("settings-sub-status-val");
+      const expEl = document.getElementById("settings-sub-expiry-val");
+      const adminBtn = document.getElementById("btn-settings-admin-sub");
+      if (planEl) planEl.innerText = sub.plan_name || "No Active Plan";
+      if (statusEl) {
+        statusEl.innerText = sub.status || "NONE";
+        statusEl.style.color = (sub.status === "ACTIVE" || sub.status === "TRIAL_ACTIVE") ? "#047857" : "#DC2626";
+      }
+      if (expEl) {
+        expEl.innerText = sub.is_trial ? (sub.trial_end_ist || "N/A") : (sub.period_end_ist || "N/A");
+      }
+      if (adminBtn && u.role === "admin") adminBtn.style.display = "inline-flex";
+    } catch (subErr) {}
   } catch (err) {
     console.error("Error loading settings:", err);
   }
