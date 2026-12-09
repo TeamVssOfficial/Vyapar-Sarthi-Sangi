@@ -54,7 +54,7 @@ export async function renderPOSBilling(container) {
         </div>
 
         <!-- KPI Strip -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px;">
+        <div class="pos-kpi-grid">
           <div style="background: #fff; border: 1px solid #E2E8F0; border-left: 4px solid #31856C; border-radius: 10px; padding: 12px 14px;">
             <div style="font-size: 11px; color: #64748B; font-weight: 700;">SALES TODAY</div>
             <div style="font-size: 20px; font-weight: 800; color: #14233D; margin-top: 2px;">${formatMoney(dashboard.sales_today)}</div>
@@ -78,7 +78,7 @@ export async function renderPOSBilling(container) {
         </div>
 
         <!-- Navigation Tabs -->
-        <div style="display: flex; gap: 6px; overflow-x: auto; padding: 6px; background: #fff; border: 1px solid #E2E8F0; border-radius: 10px; margin-bottom: 18px;">
+        <div class="pos-tabs-bar">
           ${[
             ["pos", "🧾 POS Billing"],
             ["excel", "📊 Excel Import & Sync"],
@@ -177,7 +177,7 @@ export async function renderPOSBilling(container) {
         `;
       }
       return `
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; max-height: 620px; overflow-y: auto; padding-right: 4px;">
+        <div class="pos-prod-grid">
           ${filteredList.map(p => {
             const outOfStock = !posSettings.allow_negative_stock && (p.current_stock || 0) <= 0;
             return `
@@ -212,7 +212,7 @@ export async function renderPOSBilling(container) {
     const taxSum = cart.reduce((s, it) => s + Math.max(0, it.unit_price * it.qty - (it.discount || 0)) * ((it.tax_rate || posSettings.default_tax_rate || 0) / 100), 0);
 
     el.innerHTML = `
-      <div style="display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); gap: 18px; align-items: start;">
+      <div class="pos-main-split">
         <!-- LEFT: PRODUCT SELECTION GRID -->
         <div style="background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px;">
           <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
@@ -249,7 +249,7 @@ export async function renderPOSBilling(container) {
           <!-- Customer Selection -->
           <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px; margin-bottom: 12px;">
             <label style="font-size: 10.5px; font-weight: 800; color: #64748B; text-transform: uppercase;">Customer Details</label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px;">
+            <div class="pos-form-two-col" style="margin-top: 6px;">
               <input id="bill-cust-name" type="text" placeholder="Customer Name" value="Walk-in Customer" style="padding: 7px 9px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px;" />
               <input id="bill-cust-phone" type="tel" placeholder="Phone (for WhatsApp)" style="padding: 7px 9px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px;" />
             </div>
@@ -309,7 +309,7 @@ export async function renderPOSBilling(container) {
             <!-- Offline Payment Recording -->
             <div style="background: #F7F6F2; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px; margin-bottom: 12px;">
               <div style="font-size: 10.5px; font-weight: 800; color: #14233D; text-transform: uppercase; margin-bottom: 6px;">Offline Counter Payment (Optional Now)</div>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div class="pos-form-two-col">
                 <select id="bill-pay-method" style="padding: 7px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px; font-weight: 600;">
                   <option value="NONE">Unpaid (Pay Later)</option>
                   <option value="CASH">Cash at Counter</option>
@@ -512,7 +512,7 @@ export async function renderPOSBilling(container) {
     const [sources, history] = await Promise.all([API.posExcelSources().catch(() => ({ datasets: [], workbooks: [] })), API.posExcelHistory().catch(() => [])]);
 
     el.innerHTML = `
-      <div style="display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: start;">
+      <div class="pos-two-col-split">
         <div style="background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px;">
           <h3 style="font-size: 16px; font-weight: 800; color: #14233D; margin: 0 0 6px 0;">Import & Sync Products from Excel</h3>
           <p style="font-size: 12.5px; color: #64748B; margin: 0 0 16px 0;">Select an uploaded Dataset, Excel Studio Workbook, or upload a new .xlsx / .xls / .csv sheet. Re-importing updates existing SKUs without duplicates.</p>
@@ -939,7 +939,7 @@ export async function renderPOSBilling(container) {
     ]);
 
     el.innerHTML = `
-      <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 18px; align-items: start;">
+      <div class="pos-two-col-split">
         <!-- LEFT: LIVE ORDERS & MENU -->
         <div style="display: flex; flex-direction: column; gap: 18px;">
           <!-- Live QR Orders -->

@@ -2613,3 +2613,109 @@ button, select, input, a, .nav-link, .bi-studio-tab {
     min-height: 42px;
   }
 }
+
+/* ============================================================================
+   CROSS-OS RESPONSIVE POS, SUBSCRIPTION & COPILOT (Android / iOS / Mac / Win)
+   ============================================================================ */
+.pos-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pos-tabs-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  margin-bottom: 18px;
+}
+.pos-tabs-bar::-webkit-scrollbar { display: none; }
+
+.pos-main-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.pos-two-col-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.pos-form-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pos-prod-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 12px;
+  max-height: 620px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 4px;
+}
+
+/* Tablet & Mobile (Android / iOS / iPad) */
+@media (max-width: 960px) {
+  .pos-main-split,
+  .pos-two-col-split {
+    grid-template-columns: 1fr !important;
+  }
+  .pos-prod-grid {
+    max-height: none;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom on form focus */
+  input, select, textarea {
+    font-size: 16px;
+  }
+  .modal-content {
+    width: 94vw !important;
+    max-width: 94vw !important;
+    max-height: 88dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px !important;
+  }
+  #vss-ai-copilot-fab {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    right: 14px !important;
+    padding: 9px 14px !important;
+    font-size: 12px !important;
+  }
+  #vss-ai-copilot-drawer {
+    bottom: calc(124px + env(safe-area-inset-bottom, 0px)) !important;
+    right: 10px !important;
+    width: calc(100vw - 20px) !important;
+    max-height: 70dvh !important;
+  }
+}
+
+@media (max-width: 540px) {
+  .pos-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px;
+  }
+  .pos-prod-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px;
+  }
+  .pos-form-two-col {
+    grid-template-columns: 1fr !important;
+  }
+}

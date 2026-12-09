@@ -104,7 +104,7 @@ export function mountContextualAICopilot() {
 
   const drawer = document.createElement("div");
   drawer.id = "vss-ai-copilot-drawer";
-  drawer.style.cssText = "display: none; position: fixed; bottom: 76px; right: 22px; width: min(410px, calc(100vw - 28px)); max-height: 76vh; z-index: 960; background: #fff; border: 1px solid #CBD5E1; border-top: 4px solid #E99A3A; border-radius: 14px; box-shadow: 0 18px 40px rgba(12,23,41,0.24); flex-direction: column; overflow: hidden; font-family: 'Inter', sans-serif;";
+  drawer.style.cssText = "display: none; position: fixed; bottom: 76px; right: 22px; width: min(410px, calc(100vw - 24px)); max-height: 76dvh; z-index: 960; background: #fff; border: 1px solid #CBD5E1; border-top: 4px solid #E99A3A; border-radius: 14px; box-shadow: 0 18px 40px rgba(12,23,41,0.24); flex-direction: column; overflow: hidden; font-family: 'Inter', sans-serif; padding-bottom: env(safe-area-inset-bottom, 0px);";
 
   drawer.innerHTML = `
     <div style="background: #14233D; color: #fff; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center;">
