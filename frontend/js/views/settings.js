@@ -81,7 +81,10 @@ export async function renderSettings(container) {
           <h4 class="text-xs font-bold text-[#14233D] uppercase">New Commercial Business</h4>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input type="text" id="new-biz-name" placeholder="Business Name (e.g., Delhi Retail Logistics)" class="px-3 py-2 border rounded-lg text-xs" />
-            <input type="text" id="new-biz-industry" placeholder="Industry (e.g., FMCG, Retail)" class="px-3 py-2 border rounded-lg text-xs" />
+            <select id="new-biz-industry" class="px-3 py-2 border rounded-lg text-xs font-semibold bg-white">
+              <option value="General Business">🏪 Retail / Shop / Wholesale / Enterprise</option>
+              <option value="Restaurant & Food">🍽️ Restaurant / Cafe / Food Business</option>
+            </select>
           </div>
           <div class="flex justify-end gap-2">
             <button id="btn-cancel-new-biz" class="px-3 py-1.5 border rounded text-xs text-slate-600">Cancel</button>

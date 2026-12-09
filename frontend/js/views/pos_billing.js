@@ -1,7 +1,9 @@
 import { API } from "../api.js";
 
 export async function renderPOSBilling(container) {
-  let activeTab = "pos"; // pos, excel, products, bills, customers, restaurant, settings
+  const activeIndustry = (localStorage.getItem("vss_active_business_industry") || "").toLowerCase();
+  const isRestaurantOwner = activeIndustry.includes("restaurant") || activeIndustry.includes("food");
+  let activeTab = (window.location.hash.includes("restaurant") || isRestaurantOwner) ? "restaurant" : "pos";
   let dashboard = {};
   let products = [];
   let categories = [];
@@ -44,7 +46,10 @@ export async function renderPOSBilling(container) {
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
           <div>
             <div style="font-size: 11px; font-weight: 800; color: #E99A3A; text-transform: uppercase; letter-spacing: 0.8px;">Smart Billing. Automatic Inventory. Digital Orders.</div>
-            <h1 style="font-size: 22px; font-weight: 800; color: #14233D; margin: 2px 0 0 0; font-family: 'Manrope', sans-serif;">Vyapar Billing & Smart POS</h1>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h1 style="font-size: 22px; font-weight: 800; color: #14233D; margin: 2px 0 0 0; font-family: 'Manrope', sans-serif;">Vyapar Billing & Smart POS</h1>
+              ${isRestaurantOwner ? `<span style="background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 20px;">🍽️ Restaurant Owner Mode</span>` : ""}
+            </div>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button id="pos-btn-new-bill" class="btn btn-saffron" style="font-size: 12px; padding: 8px 14px; font-weight: 800;">+ New Bill</button>
@@ -79,14 +84,24 @@ export async function renderPOSBilling(container) {
 
         <!-- Navigation Tabs -->
         <div class="pos-tabs-bar">
-          ${[
-            ["pos", "🧾 POS Billing"],
-            ["excel", "📊 Excel Import & Sync"],
-            ["products", "📦 Products & Stock"],
-            ["bills", "📄 Bills & Offline Payments"],
-            ["customers", "👥 Customers"],
-            ["restaurant", "🍽️ Restaurant & QR Orders"]
-          ].map(([key, label]) => `
+          ${(isRestaurantOwner
+            ? [
+                ["restaurant", "🍽️ Restaurant Menu & QR Orders"],
+                ["pos", "🧾 Table / Counter Billing"],
+                ["products", "📦 Kitchen Stock & Items"],
+                ["bills", "📄 Bills & Offline Payments"],
+                ["customers", "👥 Customers"],
+                ["excel", "📊 Excel Import & Sync"]
+              ]
+            : [
+                ["pos", "🧾 POS Billing"],
+                ["excel", "📊 Excel Import & Sync"],
+                ["products", "📦 Products & Stock"],
+                ["bills", "📄 Bills & Offline Payments"],
+                ["customers", "👥 Customers"],
+                ...(posSettings.restaurant_mode_enabled ? [["restaurant", "🍽️ Restaurant & QR Orders"]] : [])
+              ]
+          ).map(([key, label]) => `
             <button class="pos-tab-btn" data-tab="${key}" style="padding: 9px 15px; border-radius: 8px; border: none; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; background: ${activeTab === key ? "#14233D" : "transparent"}; color: ${activeTab === key ? "#FFFFFF" : "#475569"};">
               ${label}
             </button>

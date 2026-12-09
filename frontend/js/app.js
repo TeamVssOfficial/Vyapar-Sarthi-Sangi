@@ -32,6 +32,7 @@ const routes = {
   "#business-intelligence": renderBIDashboard,
   "#inventory": renderInventory,
   "#pos-billing": renderPOSBilling,
+  "#restaurant-orders": renderPOSBilling,
   "#pos": renderPOSBilling,
   "#finance": renderFinance,
   "#ai-assistant": renderAIAssistant,
@@ -584,6 +585,7 @@ function setupGlobalModals() {
     const password = document.getElementById("auth-reg-password")?.value;
     const confirm = document.getElementById("auth-reg-confirm")?.value;
     const biz = document.getElementById("auth-reg-biz")?.value?.trim();
+    const businessType = document.getElementById("auth-reg-business-type")?.value || "General Business";
     const referralCode = document.getElementById("auth-reg-referral")?.value?.trim();
     const planCode = document.getElementById("auth-reg-plan")?.value || "business_4999";
     const terms = document.getElementById("auth-reg-terms")?.checked;
@@ -609,6 +611,7 @@ function setupGlobalModals() {
         password,
         confirm_password: confirm,
         business_name: biz || `${name}'s Enterprise`,
+        industry: businessType,
         referral_code: referralCode || null,
         plan_code: planCode
       });
@@ -951,6 +954,15 @@ function updateUserUI(user, businesses) {
   if (bizSelector) {
     if (businesses && businesses.length > 0) {
       const activeBizId = API.getActiveBusinessId();
+      const activeBizObj = businesses.find(b => b.id === activeBizId) || businesses[0];
+      const activeInd = (activeBizObj && activeBizObj.industry) || "General Business";
+      localStorage.setItem("vss_active_business_industry", activeInd);
+      const restNav = document.getElementById("nav-restaurant-mode");
+      if (restNav) {
+        const isRest = activeInd.toLowerCase().includes("restaurant") || activeInd.toLowerCase().includes("food");
+        restNav.style.display = isRest ? "flex" : "none";
+      }
+
       bizSelector.innerHTML = businesses.map(b => `
         <option value="${b.id}" ${b.id === activeBizId ? 'selected' : ''}>${b.name}</option>
       `).join("");
@@ -958,6 +970,13 @@ function updateUserUI(user, businesses) {
       bizSelector.onchange = (e) => {
         API.setActiveBusinessId(e.target.value);
         API.setActiveDatasetId(null);
+        const selBiz = businesses.find(b => b.id === e.target.value);
+        const selInd = (selBiz && selBiz.industry) || "General Business";
+        localStorage.setItem("vss_active_business_industry", selInd);
+        if (restNav) {
+          const isRest = selInd.toLowerCase().includes("restaurant") || selInd.toLowerCase().includes("food");
+          restNav.style.display = isRest ? "flex" : "none";
+        }
         window.dispatchEvent(new CustomEvent("vss:business-changed", { detail: { id: e.target.value } }));
       };
     } else {
