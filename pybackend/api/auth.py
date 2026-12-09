@@ -29,6 +29,8 @@ class RegisterRequest(BaseModel):
     confirm_password: str | None = None
     business_name: str | None = None
     industry: str | None = "General Business"
+    referral_code: str | None = None
+    plan_code: str | None = "business_4999"
 
 
 class VerifyOTPRequest(BaseModel):
@@ -138,6 +140,20 @@ def register(req: RegisterRequest, response: Response, db: Session = Depends(get
         db.commit()
     else:
         db.commit()
+
+    # If valid referral/tester code was supplied during registration, activate the selected plan!
+    if req.referral_code and req.referral_code.strip():
+        try:
+            from services.subscription_service import redeem_tester_code
+            redeem_tester_code(
+                db=db,
+                user_id=user.id,
+                code=req.referral_code.strip(),
+                plan_code=req.plan_code or "business_4999",
+                business_id=existing_memberships[0].business_id if existing_memberships else (business.id if "business" in locals() else None)
+            )
+        except ValueError:
+            pass  # Non-tester referral code ignored without blocking signup
 
     # 3. Generate secure 6-digit OTP
     otp_code = f"{secrets.randbelow(1000000):06d}"

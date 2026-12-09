@@ -57,6 +57,16 @@ MODEL_COLLECTION_MAP = {
     "PaymentTransaction": "payment_transactions",
     "TrialExtensionHistory": "trial_extension_history",
     "AdminSubscriptionAction": "admin_subscription_actions",
+    "AIUsageLog": "ai_usage_logs",
+    "POSBusinessSettings": "pos_business_settings",
+    "POSProduct": "pos_products",
+    "POSCustomer": "pos_customers",
+    "POSBill": "pos_bills",
+    "POSStockMovement": "pos_stock_movements",
+    "POSPaymentRecord": "pos_payment_records",
+    "POSExcelSyncHistory": "pos_excel_sync_history",
+    "POSRestaurantMenuItem": "pos_restaurant_menu_items",
+    "POSOrder": "pos_orders",
 }
 
 

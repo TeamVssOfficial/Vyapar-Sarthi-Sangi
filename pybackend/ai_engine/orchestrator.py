@@ -28,7 +28,10 @@ class CentralAIOrchestrator:
         df: Optional[pd.DataFrame] = None,
         dataset_name: str = "Enterprise Dataset",
         history: Optional[List[Dict[str, str]]] = None,
-        preferred_model: Optional[str] = None
+        preferred_model: Optional[str] = None,
+        module: str = "dashboard",
+        module_context: Optional[Dict[str, Any]] = None,
+        allow_cloud_share: bool = True
     ) -> Dict[str, Any]:
         """
         Master reasoning loop:
@@ -48,6 +51,9 @@ class CentralAIOrchestrator:
         )
         effective_query = resolution["resolved_query"]
         context = resolution["context"]
+        context["module"] = module or "dashboard"
+        if module_context:
+            context["module_context"] = module_context
 
         # Step 2: Classify intent
         classification = TaskClassifier.classify(effective_query)
@@ -60,14 +66,21 @@ class CentralAIOrchestrator:
 
         # Step 4: Execute Grounding Tools via Python Core
         tool_results: Dict[str, Any] = {}
+        if module_context:
+            tool_results["active_module"] = module
+            tool_results["module_context"] = module_context
         chart_spec = None
 
         if df is not None and not df.empty:
             q_low = effective_query.lower()
-            
-            # Auto-run relevant tools based on query intent
-            if any(w in q_low for w in ["profile", "column", "structure", "shape", "dimension", "schema"]):
-                tool_results.update(ToolRegistry.execute_tool("get_dataset_profile", {}, df))
+
+            # Baseline dataset grounding: ALWAYS provide profile + columns + KPIs so AI always knows exact Name/ID columns
+            tool_results["dataset_profile"] = ToolRegistry.execute_tool("get_dataset_profile", {}, df)
+            tool_results.update(ToolRegistry.execute_tool("get_dataset_columns", {}, df))
+            tool_results["dataset_kpis"] = ToolRegistry.execute_tool("calculate_dataset_kpis", {}, df)
+
+            # Auto-run specialized tools based on query intent
+            if any(w in q_low for w in ["profile", "column", "structure", "shape", "dimension", "schema", "naam", "name", "id", "kahan", "where", "excel", "sheet", "check", "cheack"]):
                 tool_results.update(ToolRegistry.execute_tool("get_dataset_columns", {}, df))
 
             if any(w in q_low for w in ["revenue", "sales", "order", "kpi", "growth", "performance", "aov", "product", "category", "categories", "best", "top", "selling", "item"]):
@@ -113,9 +126,9 @@ class CentralAIOrchestrator:
                         "y": c_res.get("y_column")
                     }
 
-        # Step 5: Check if OpenRouter is active
+        # Step 5: Check if OpenRouter is active & cloud sharing is permitted (Local-First Privacy)
         provider = ProviderRegistry.get_openrouter()
-        if not provider.is_configured():
+        if not allow_cloud_share or not provider.is_configured():
             # Gracefully trigger offline analytical engine fallback
             offline_res = FallbackManager.generate_offline_analytical_response(
                 user_query=effective_query,
@@ -219,5 +232,6 @@ class CentralAIOrchestrator:
             "evidence": validated["evidence"],
             "is_fallback": (model_used != primary_model),
             "chart_spec": chart_spec,
-            "resolved_query": effective_query
+            "resolved_query": effective_query,
+            "usage": usage
         }

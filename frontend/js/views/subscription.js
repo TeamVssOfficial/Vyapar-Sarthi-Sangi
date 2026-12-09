@@ -87,6 +87,16 @@ export async function renderSubscription(container) {
             </a>
           </div>
         </div>
+
+        <div id="sub-ai-quota-box" style="margin-top: 16px; background: #F7F6F2; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px 16px;">
+          <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: #14233D; margin-bottom: 6px;">
+            <span>Monthly Contextual AI Quota</span>
+            <span id="sub-ai-quota-text">-- / -- requests</span>
+          </div>
+          <div style="height: 8px; background: #E2E8F0; border-radius: 99px; overflow: hidden;">
+            <div id="sub-ai-quota-bar" style="height: 100%; width: 0%; background: #31856C; transition: width 0.3s ease;"></div>
+          </div>
+        </div>
       </div>
 
       <!-- Subscription Options Section (Free Trial vs Paid Plan) -->
@@ -153,61 +163,47 @@ export async function renderSubscription(container) {
             </div>
           </div>
 
-          <!-- Plan Card 2: Vyapar Business (Paid Plan) -->
-          <div id="card-paid-plan" style="background: #FFFFFF; border: 2px solid #E99A3A; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 10px 15px -3px rgba(233, 154, 58, 0.1); position: relative;">
-            <div style="position: absolute; top: -11px; right: 24px; background: #E99A3A; color: #0C1729; font-size: 10px; font-weight: 900; padding: 2px 10px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.5px;">
-              Most Popular for Retailers
-            </div>
-
-            <div>
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <span style="background: rgba(233, 154, 58, 0.15); color: #B45309; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 20px; text-transform: uppercase;">
-                  Enterprise Commercial
-                </span>
-                <span style="font-size: 12px; font-weight: 700; color: #64748B;">
-                  Monthly Renewal
-                </span>
-              </div>
-
-              <h3 style="font-size: 20px; font-weight: 800; color: #14233D; margin: 0 0 4px 0;">Vyapar Business</h3>
-              <p style="font-size: 12px; color: #64748B; margin-bottom: 16px;">
-                Full-scale production deployment for Indian shops, retail stores, FMCG dealers, and commercial enterprises.
-              </p>
-
-              <div style="display: flex; align-items: baseline; gap: 4px; margin-bottom: 20px;">
-                <span id="biz-price-display" style="font-size: 32px; font-weight: 900; color: #14233D;">₹799</span>
-                <span style="font-size: 13px; color: #64748B; font-weight: 600;">/ month</span>
-              </div>
-
-              <ul style="list-style: none; padding: 0; margin: 0 0 24px 0; font-size: 13px; color: #334155; line-height: 2;">
-                <li style="display: flex; align-items: center; gap: 8px;">
-                  <span style="color: #E99A3A; font-weight: bold;">★</span> <b>Continuous 24/7 Cloud Operations</b>
-                </li>
-                <li style="display: flex; align-items: center; gap: 8px;">
-                  <span style="color: #10B981; font-weight: bold;">✓</span> Unlimited Datasets & Excel Workbooks
-                </li>
-                <li style="display: flex; align-items: center; gap: 8px;">
-                  <span style="color: #10B981; font-weight: bold;">✓</span> Priority Neural Model Execution (Ultra / Gemma)
-                </li>
-                <li style="display: flex; align-items: center; gap: 8px;">
-                  <span style="color: #10B981; font-weight: bold;">✓</span> PDF Boardroom & Formatted Excel Exports
-                </li>
-                <li style="display: flex; align-items: center; gap: 8px;">
-                  <span style="color: #10B981; font-weight: bold;">✓</span> Automated Bank-Grade Ingestion & Ledgers
-                </li>
-                <li style="display: flex; align-items: center; gap: 8px;">
-                  <span style="color: #10B981; font-weight: bold;">✓</span> Instant Seamless Monthly Invoicing & GST Receipt
-                </li>
-              </ul>
-            </div>
-
+          <!-- Hidden legacy container kept for status handler compatibility -->
+          <div id="card-paid-plan" style="display: none;">
+            <span id="biz-price-display"></span>
             <div id="paid-action-container">
-              <button id="btn-subscribe-biz" class="btn" style="width: 100%; padding: 12px; font-weight: 800; font-size: 13px; background: #E99A3A; color: #0C1729; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s ease;">
-                Choose Paid Subscription
-              </button>
+              <button id="btn-subscribe-biz"></button>
             </div>
           </div>
 
+        </div>
+      </div>
+
+      <!-- Four-Tier Plans Matrix (Starter ₹99, Smart ₹499, Professional ₹1,999, Business Premium ₹4,999) -->
+      <div style="margin-bottom: 30px;">
+        <h2 style="font-size: 18px; font-weight: 800; color: #14233D; margin: 0 0 6px 0;">Choose Your Vyapar Verse Tier</h2>
+        <p style="font-size: 12.5px; color: #64748B; margin: 0 0 16px 0;">All plans preserve your local business data. Upgrade or switch anytime.</p>
+        <div id="four-tier-plans-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 16px;"></div>
+      </div>
+
+      <!-- Referral Code & Tester Plan Switcher Card -->
+      <div style="background: #F7F6F2; border: 1px dashed #94A3B8; border-radius: 12px; padding: 18px 22px; margin-bottom: 30px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+          <div>
+            <h3 style="font-size: 15px; font-weight: 800; color: #14233D; margin: 0 0 4px 0;">🎁 Have a Referral Code?</h3>
+            <p style="font-size: 12px; color: #64748B; margin: 0;">Enter your Referral Code to unlock Tester Access and test any plan (₹99, ₹499, ₹1,999, ₹4,999) for free.</p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <input id="tester-code-input" type="text" placeholder="Enter Referral Code..." style="padding: 8px 12px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 12.5px; min-width: 190px;" />
+            <button id="btn-activate-tester" class="btn btn-saffron" style="padding: 8px 16px; font-size: 12.5px; font-weight: 800;">Apply Referral Code</button>
+          </div>
+        </div>
+
+        <div id="tester-plan-switcher" style="display: none; margin-top: 16px; padding-top: 14px; border-top: 1px solid #E2E8F0;">
+          <div style="font-size: 12.5px; font-weight: 800; color: #047857; margin-bottom: 10px;">
+            🧪 Tester Mode Unlocked — Select Any Plan to Test Live:
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn-tester-switch btn btn-outline" data-plan="starter_99" style="font-size: 12px; padding: 8px 14px; font-weight: 700;">Test Starter (₹99)</button>
+            <button class="btn-tester-switch btn btn-outline" data-plan="smart_499" style="font-size: 12px; padding: 8px 14px; font-weight: 700;">Test Smart (₹499)</button>
+            <button class="btn-tester-switch btn btn-outline" data-plan="pro_1999" style="font-size: 12px; padding: 8px 14px; font-weight: 700;">Test Professional (₹1,999)</button>
+            <button class="btn-tester-switch btn btn-saffron" data-plan="business_4999" style="font-size: 12px; padding: 8px 14px; font-weight: 800;">Test Business Premium (₹4,999)</button>
+          </div>
         </div>
       </div>
 
@@ -416,6 +412,117 @@ export async function renderSubscription(container) {
         }
       }
 
+      // Populate AI Quota Box
+      const aiUsage = sub.ai_usage || {};
+      const qText = container.querySelector("#sub-ai-quota-text");
+      const qBar = container.querySelector("#sub-ai-quota-bar");
+      if (qText && qBar) {
+        const used = aiUsage.used || 0;
+        const limit = aiUsage.limit || 0;
+        const pct = Math.min(100, aiUsage.pct_used || 0);
+        qText.textContent = `${used} / ${limit} requests used (${aiUsage.remaining ?? 0} remaining)`;
+        qBar.style.width = `${pct}%`;
+        qBar.style.background = pct >= 90 ? "#DC2626" : (pct >= 70 ? "#E99A3A" : "#31856C");
+      }
+
+      // Render 4-Tier Configurable Plans Grid
+      const tierGrid = container.querySelector("#four-tier-plans-grid");
+      if (tierGrid) {
+        const paidTiers = plans.filter(p => !p.is_trial && p.code !== "vyapar_business");
+        tierGrid.innerHTML = paidTiers.map(p => {
+          const ent = p.entitlements || {};
+          const isCurrent = sub.plan_code === p.code && sub.status === "ACTIVE";
+          const isPop = p.code === "smart_499";
+          const mods = Array.isArray(ent.modules) ? (ent.modules.includes("*") ? "All Modules + Cross-Module AI" : ent.modules.map(m => m.replace("_", " ")).join(", ")) : "Standard";
+          return `
+            <div style="background: #fff; border: ${isCurrent ? "2px solid #31856C" : (isPop ? "2px solid #E99A3A" : "1px solid #E2E8F0")}; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 10px rgba(0,0,0,0.04);">
+              <div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 16px; font-weight: 800; color: #14233D;">${p.name}</span>
+                  ${isPop ? `<span style="background: #E99A3A; color: #0C1729; font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 10px;">POPULAR</span>` : ""}
+                </div>
+                <div style="font-size: 26px; font-weight: 900; color: #14233D; margin-bottom: 6px;">₹${Math.round(p.price_inr)}<span style="font-size: 12px; font-weight: 600; color: #64748B;">/month</span></div>
+                <p style="font-size: 12px; color: #64748B; margin: 0 0 12px 0; min-height: 34px;">${p.description || ""}</p>
+                <div style="font-size: 11.5px; color: #334155; line-height: 1.7; border-top: 1px solid #F1F5F9; padding-top: 10px; margin-bottom: 14px;">
+                  <div>✓ <b>AI Quota:</b> ${ent.ai_quota_monthly || 0} req/mo (${ent.ai_tier || "basic"})</div>
+                  <div>✓ <b>Dataset Limit:</b> ${ent.max_dataset_mb >= 1024 ? (ent.max_dataset_mb / 1024) + " GB" : (ent.max_dataset_mb || 10) + " MB"}</div>
+                  <div>✓ <b>Cross-Module AI:</b> ${ent.cross_module_ai ? "Enabled" : "No"}</div>
+                  <div style="text-transform: capitalize;">✓ <b>Modules:</b> ${mods}</div>
+                </div>
+              </div>
+              <button class="btn-select-tier" data-code="${p.code}" ${isCurrent ? "disabled" : ""} style="width: 100%; padding: 10px; border-radius: 8px; border: none; font-size: 12.5px; font-weight: 800; cursor: ${isCurrent ? "default" : "pointer"}; background: ${isCurrent ? "#ECFDF5" : "#14233D"}; color: ${isCurrent ? "#047857" : "#fff"};">
+                ${isCurrent ? "✓ Current Active Plan" : `Choose ${p.name} — ₹${Math.round(p.price_inr)}`}
+              </button>
+            </div>
+          `;
+        }).join("");
+
+        tierGrid.querySelectorAll(".btn-select-tier").forEach(btn => {
+          btn.onclick = () => {
+            const code = btn.getAttribute("data-code");
+            const planObj = plans.find(x => x.code === code);
+            if (planObj) handleStartPayment(planObj);
+          };
+        });
+      }
+
+      const testerBtn = container.querySelector("#btn-activate-tester");
+      const testerSwitcher = container.querySelector("#tester-plan-switcher");
+      const testerInput = container.querySelector("#tester-code-input");
+      const savedTesterCode = localStorage.getItem("vss_tester_ref_code");
+      if (savedTesterCode && testerSwitcher) {
+        testerSwitcher.style.display = "block";
+        if (testerInput && !testerInput.value) testerInput.value = savedTesterCode;
+      }
+
+      const activateWithCode = async (codeVal, planVal) => {
+        const activeBiz = localStorage.getItem("vss_active_business_id");
+        const res = await API.redeemTesterCode({ code: codeVal, plan_code: planVal, business_id: activeBiz || null });
+        localStorage.setItem("vss_tester_ref_code", codeVal);
+        if (testerSwitcher) testerSwitcher.style.display = "block";
+        showAlert(res.message || "Tester plan activated!", "success");
+        await loadSubscriptionData();
+      };
+
+      if (testerBtn) {
+        testerBtn.onclick = async () => {
+          const codeVal = (testerInput?.value || "").trim();
+          if (!codeVal) {
+            showAlert("Please enter a Referral Code.", "warning");
+            return;
+          }
+          try {
+            testerBtn.disabled = true;
+            testerBtn.textContent = "Applying...";
+            await activateWithCode(codeVal, "business_4999");
+          } catch (err) {
+            showAlert(err.message || "Invalid referral code.", "error");
+          } finally {
+            testerBtn.disabled = false;
+            testerBtn.textContent = "Apply Referral Code";
+          }
+        };
+      }
+
+      container.querySelectorAll(".btn-tester-switch").forEach(btn => {
+        btn.onclick = async () => {
+          const codeVal = (testerInput?.value || localStorage.getItem("vss_tester_ref_code") || "").trim();
+          const planVal = btn.getAttribute("data-plan");
+          if (!codeVal) {
+            showAlert("Please enter the Referral Code first.", "warning");
+            return;
+          }
+          try {
+            btn.disabled = true;
+            await activateWithCode(codeVal, planVal);
+          } catch (err) {
+            showAlert(err.message || "Failed to switch tester plan.", "error");
+          } finally {
+            btn.disabled = false;
+          }
+        };
+      });
+
       // Render Payment History
       const history = sub.payment_history || [];
       if (history.length > 0) {
@@ -483,117 +590,73 @@ export async function renderSubscription(container) {
   }
 
   async function handleStartPayment(bizPlan) {
+    if (!API.getToken()) {
+      if (window.openDirectAuthModal) {
+        window.openDirectAuthModal("🔒 Please sign in or register before subscribing to a plan.");
+      }
+      showAlert("Please sign in first to initiate Razorpay payment.", "warning");
+      return;
+    }
     const modal = container.querySelector("#sub-payment-modal");
     const modalBody = container.querySelector("#payment-modal-body");
     const activeBiz = API.getActiveBusinessId();
 
     try {
-      showAlert("Initiating secure order...", "info");
-      const orderRes = await API.createSubscriptionOrder(activeBiz, "vyapar_business");
+      showAlert("Initiating secure Razorpay order...", "info");
+      const targetPlanCode = (bizPlan && bizPlan.code) ? bizPlan.code : "smart_499";
+      const orderRes = await API.createSubscriptionOrder(activeBiz, targetPlanCode);
       const order = orderRes.order;
 
       if (!order) throw new Error("Order creation failed.");
 
-      // Check if Razorpay live keys are configured
-      if (order.razorpay_configured && window.Razorpay) {
-        // Open live Razorpay Checkout Modal
-        const options = {
-          key: order.key_id,
-          amount: order.amount_paise,
-          currency: order.currency,
-          name: "Vyapar Verse (VSS AI)",
-          description: "Vyapar Business Monthly Subscription",
-          order_id: order.order_id,
-          handler: async function (response) {
-            try {
-              showAlert("Verifying payment signature...", "info");
-              await API.verifySubscriptionPayment({
-                order_id: response.razorpay_order_id,
-                payment_id: response.razorpay_payment_id,
-                signature: response.razorpay_signature,
-                business_id: activeBiz
-              });
-              showAlert("Payment successful! Your Vyapar Business subscription is now active.", "success");
-              await loadSubscriptionData();
-            } catch (vErr) {
-              showAlert(`Payment verification error: ${vErr.message}`, "error");
-            }
-          },
-          theme: {
-            color: "#E99A3A"
-          }
-        };
-        const rzp = new window.Razorpay(options);
-        rzp.open();
-      } else {
-        // Open Sandbox / Direct Verification Modal
-        modalBody.innerHTML = `
-          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
-            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-              <span style="color: #64748B;">Subscription Plan:</span>
-              <b style="color: #14233D;">Vyapar Business</b>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-              <span style="color: #64748B;">Billing Cycle:</span>
-              <b style="color: #14233D;">Monthly</b>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-              <span style="color: #64748B;">Order Identifier:</span>
-              <code style="color: #2563EB;">${order.order_id}</code>
-            </div>
-            <div style="display: flex; justify-content: space-between; border-top: 1px solid #CBD5E1; padding-top: 8px; font-size: 15px;">
-              <span style="font-weight: 700; color: #14233D;">Total Payable:</span>
-              <b style="color: #14233D; font-size: 18px;">₹${order.price_inr}</b>
-            </div>
-          </div>
-
-          <div style="background: rgba(233,154,58,0.1); border: 1px solid rgba(233,154,58,0.3); border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 12px; color: #92400E; line-height: 1.5;">
-            <b>Payment Gateway Notice:</b> Razorpay API keys can be supplied via environment variables (<code style="background: white; padding: 1px 4px; border-radius: 3px;">RAZORPAY_KEY_ID</code>). For immediate testing and demonstration, use the button below to verify and complete activation in sandbox mode.
-          </div>
-
-          <div style="display: flex; gap: 10px; justify-content: flex-end;">
-            <button id="btn-cancel-modal-pay" class="btn btn-outline" style="font-size: 12px;">Cancel</button>
-            <button id="btn-confirm-sandbox-pay" class="btn btn-saffron" style="font-size: 12px; padding: 8px 18px; font-weight: 800;">
-              Verify & Activate Vyapar Business (₹${order.price_inr})
-            </button>
-          </div>
-        `;
-
-        if (modal) modal.style.display = "flex";
-
-        const closeBtn = container.querySelector("#btn-close-payment-modal");
-        const cancelBtn = container.querySelector("#btn-cancel-modal-pay");
-        const confirmBtn = container.querySelector("#btn-confirm-sandbox-pay");
-
-        const closeModal = () => { if (modal) modal.style.display = "none"; };
-        if (closeBtn) closeBtn.onclick = closeModal;
-        if (cancelBtn) cancelBtn.onclick = closeModal;
-
-        if (confirmBtn) {
-          confirmBtn.onclick = async () => {
-            confirmBtn.disabled = true;
-            confirmBtn.innerText = "Activating Subscription...";
-            try {
-              const testPayId = `pay_mock_${Date.now().toString(36)}`;
-              await API.verifySubscriptionPayment({
-                order_id: order.order_id,
-                payment_id: testPayId,
-                signature: "sandbox_verified_signature",
-                business_id: activeBiz
-              });
-              closeModal();
-              showAlert("Payment successful! Vyapar Business subscription has been activated.", "success");
-              await loadSubscriptionData();
-            } catch (sErr) {
-              showAlert(`Activation error: ${sErr.message}`, "error");
-              confirmBtn.disabled = false;
-              confirmBtn.innerText = "Try Again";
-            }
-          };
-        }
+      // Open Real Razorpay Standard Checkout Modal (no sandbox fallback)
+      if (!order.razorpay_configured || !window.Razorpay) {
+        throw new Error("Razorpay Checkout SDK or API keys are not configured.");
       }
+
+      const options = {
+        key: order.key_id,
+        amount: order.amount_paise,
+        currency: order.currency,
+        name: "Vyapar Verse (VSS AI)",
+        description: `${order.plan_name || "Vyapar Verse"} Monthly Subscription`,
+        order_id: order.order_id,
+        handler: async function (response) {
+          try {
+            showAlert("Verifying payment signature...", "info");
+            await API.verifySubscriptionPayment({
+              order_id: response.razorpay_order_id,
+              payment_id: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+              business_id: activeBiz
+            });
+            showAlert(`Payment successful! Your ${order.plan_name || "Vyapar Verse"} subscription is now active.`, "success");
+            await loadSubscriptionData();
+          } catch (vErr) {
+            showAlert(`Payment verification error: ${vErr.message}`, "error");
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            showAlert("Payment cancelled by user. No amount was charged.", "warning");
+          }
+        },
+        theme: {
+          color: "#E99A3A"
+        }
+      };
+      const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", function (resp) {
+        const reason = (resp && resp.error && resp.error.description) ? resp.error.description : "Payment failed";
+        showAlert(`Payment failed: ${reason}`, "error");
+      });
+      rzp.open();
     } catch (err) {
-      showAlert(`Could not initiate payment order: ${err.message}`, "error");
+      const msg = err?.message || "Payment error";
+      if ((msg.toLowerCase().includes("session expired") || msg.toLowerCase().includes("authentication token missing")) && window.openDirectAuthModal) {
+        window.openDirectAuthModal("🔒 Your session expired. Please sign in again to complete payment.");
+      }
+      showAlert(`Could not initiate payment order: ${msg}`, "error");
     }
   }
 

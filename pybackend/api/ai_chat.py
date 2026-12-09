@@ -10,10 +10,15 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 from database.connection import get_db
-from database.models import User, Business, Dataset, AIConversation, AIMessage, AuditLog
+from database.models import (
+    User, Business, Dataset, AIConversation, AIMessage, AuditLog,
+    POSProduct, POSBill, POSCustomer, POSRestaurantMenuItem, POSOrder
+)
 from auth.dependencies import get_current_user, get_current_business
 from auth.subscription_guard import require_active_subscription
+from services.subscription_service import check_and_log_ai_quota, check_module_access
 from api.datasets import load_dataset_df
+from engines.data_intelligence.multi_dataset import analyze_dataset_join
 from engines.ai_analyst.question_router import route_user_question
 from engines.ai_analyst.analytics_tools import execute_analytical_tool
 from engines.ai_analyst.response_generator import generate_analyst_response
@@ -35,6 +40,10 @@ class ChatQueryRequest(BaseModel):
     preferred_model: Optional[str] = None
     model: Optional[str] = None
     history: Optional[List[Dict[str, Any]]] = None
+    module: Optional[str] = "dashboard"
+    context_data: Optional[Dict[str, Any]] = None
+    allow_cloud_share: bool = True
+
 
     def get_query_text(self) -> str:
         q = self.question or self.message or self.query or self.prompt or ""
@@ -42,6 +51,11 @@ class ChatQueryRequest(BaseModel):
 
     def get_model(self) -> Optional[str]:
         return self.preferred_model or self.model
+
+
+class MultiDatasetJoinRequest(BaseModel):
+    left_dataset_id: str
+    right_dataset_id: str
 
 
 class BenchmarkRequest(BaseModel):
@@ -147,6 +161,103 @@ async def central_ai_chat(
     if not query_text:
         query_text = "What is the overall performance and health of my business?"
 
+    active_module = (req.module or "dashboard").strip().lower()
+    # Auto-detect cross-module intent if user compares multiple business areas
+    q_low = query_text.lower()
+    if active_module == "dashboard" and sum(1 for kw in ["sales", "inventory", "expense", "customer"] if kw in q_low) >= 2:
+        active_module = "cross_module"
+
+    # Enforce backend module entitlement & monthly AI quota BEFORE processing
+    quota_check = check_and_log_ai_quota(
+        db=db,
+        user=user,
+        business_id=business.id,
+        module=active_module,
+        request_type="chat",
+        check_only=True
+    )
+    if not quota_check["allowed"]:
+        code = quota_check.get("code", "AI_QUOTA_EXHAUSTED")
+        http_code = status.HTTP_429_TOO_MANY_REQUESTS if code == "AI_QUOTA_EXHAUSTED" else status.HTTP_403_FORBIDDEN
+        raise HTTPException(
+            status_code=http_code,
+            detail={
+                "code": code,
+                "message": quota_check["message"],
+                "recommended_plan": quota_check.get("recommended_plan", "smart_499"),
+                "ai_usage": quota_check.get("ai_usage"),
+                "upgrade_url": "#subscription",
+            }
+        )
+
+    # Build authorized live workspace context for the active module
+    module_context: Dict[str, Any] = dict(req.context_data or {})
+    try:
+        if active_module in ("dashboard", "pos_billing", "cross_module", "finance", "customers"):
+            bills = db.query(POSBill).filter(POSBill.business_id == business.id).all()
+            if bills:
+                today_str = time.strftime("%Y-%m-%d")
+                sales_today = sum(float(b.grand_total or 0) for b in bills if b.created_at and b.created_at.strftime("%Y-%m-%d") == today_str)
+                tot_rev = sum(float(b.grand_total or 0) for b in bills)
+                pending = sum(float(b.balance_due or 0) for b in bills)
+                prods_sold = db.query(POSProduct).filter(POSProduct.business_id == business.id).all()
+                top_p = sorted(prods_sold, key=lambda p: int(p.sales_count or 0), reverse=True)[:5]
+                module_context["pos"] = {
+                    "total_bills": len(bills),
+                    "sales_today": round(sales_today, 2),
+                    "total_revenue": round(tot_rev, 2),
+                    "pending_amount": round(pending, 2),
+                    "top_products": [{"name": p.name, "sold": int(p.sales_count or 0)} for p in top_p],
+                }
+                if active_module in ("finance", "cross_module"):
+                    est_cogs = sum(float(p.purchase_price or 0) * int(p.sales_count or 0) for p in prods_sold)
+                    module_context["finance"] = {
+                        "revenue": round(tot_rev, 2),
+                        "expenses": round(est_cogs, 2),
+                        "net_profit": round(tot_rev - est_cogs, 2),
+                    }
+
+        if active_module in ("dashboard", "inventory", "cross_module"):
+            inv_prods = db.query(POSProduct).filter(POSProduct.business_id == business.id, POSProduct.is_active == True).all()
+            if inv_prods:
+                low_items = [p for p in inv_prods if float(p.current_stock or 0) <= float(p.reorder_threshold or 10)]
+                out_items = [p for p in inv_prods if float(p.current_stock or 0) <= 0]
+                module_context["inventory"] = {
+                    "total_products": len(inv_prods),
+                    "low_stock_count": len(low_items),
+                    "out_of_stock_count": len(out_items),
+                    "low_stock_items": [{"name": p.name, "stock": float(p.current_stock or 0)} for p in low_items[:8]],
+                }
+
+        if active_module in ("dashboard", "customers", "cross_module"):
+            custs = db.query(POSCustomer).filter(POSCustomer.business_id == business.id).all()
+            if custs:
+                top_c = sorted(custs, key=lambda c: float(c.total_purchases or 0), reverse=True)[:5]
+                module_context["customers"] = {
+                    "total_customers": len(custs),
+                    "top_customers": [{"name": c.name, "total_spent": float(c.total_purchases or 0)} for c in top_c],
+                }
+
+        if active_module in ("restaurant_qr", "cross_module"):
+            menu_cnt = db.query(POSRestaurantMenuItem).filter(POSRestaurantMenuItem.business_id == business.id).count()
+            orders = db.query(POSOrder).filter(POSOrder.business_id == business.id).all()
+            if menu_cnt or orders:
+                module_context["restaurant"] = {
+                    "menu_items": menu_cnt,
+                    "total_orders": len(orders),
+                    "active_orders": sum(1 for o in orders if o.status in ("NEW", "ACCEPTED", "PREPARING", "READY")),
+                }
+
+        if active_module == "ml_studio" and df is not None and not df.empty:
+            num_cols = [str(c) for c in df.select_dtypes(include=["number"]).columns.tolist()]
+            module_context["ml_studio"] = {
+                "rows": len(df),
+                "numeric_cols": num_cols,
+                "recommended_task": "Regression / Forecasting" if len(num_cols) >= 2 else "Classification / Clustering",
+            }
+    except Exception:
+        pass
+
     # Resolve or create conversation
     conv_id = req.conversation_id
     history_turns = req.history or []
@@ -161,55 +272,75 @@ async def central_ai_chat(
         df=df,
         dataset_name=dataset_name,
         history=history_turns,
-        preferred_model=req.get_model()
+        preferred_model=req.get_model(),
+        module=active_module,
+        module_context=module_context,
+        allow_cloud_share=req.allow_cloud_share
     )
 
-    # Persist in DB
-    try:
-        db_conv = None
-        if conv_id:
-            db_conv = db.query(AIConversation).filter(
-                AIConversation.id == conv_id,
-                AIConversation.business_id == business.id
-            ).first()
+    usage_meta = result.get("usage") or {}
+    logged_quota = check_and_log_ai_quota(
+        db=db,
+        user=user,
+        business_id=business.id,
+        module=active_module,
+        request_type="chat",
+        model_used=result.get("model", "local"),
+        prompt_tokens=int(usage_meta.get("prompt_tokens", 0)),
+        completion_tokens=int(usage_meta.get("completion_tokens", 0)),
+        estimated_cost_usd=0.0,
+        check_only=False
+    )
 
-        if not db_conv:
-            conv_id = str(uuid.uuid4())
-            db_conv = AIConversation(
-                id=conv_id,
-                business_id=business.id,
-                dataset_id=req.dataset_id or (first_ds.id if first_ds else None),
-                title=query_text[:50]
-            )
-            db.add(db_conv)
-            db.flush()
+    # Persist in DB (when dataset_id exists; rollback cleanly on error)
+    resolved_ds_id = req.dataset_id or (first_ds.id if first_ds else None)
+    if resolved_ds_id:
+        try:
+            db_conv = None
+            if conv_id:
+                db_conv = db.query(AIConversation).filter(
+                    AIConversation.id == conv_id,
+                    AIConversation.business_id == business.id
+                ).first()
 
-        # Add user turn
-        db.add(AIMessage(
-            id=str(uuid.uuid4()),
-            conversation_id=conv_id,
-            role="user",
-            content=query_text
-        ))
+            if not db_conv:
+                conv_id = str(uuid.uuid4())
+                db_conv = AIConversation(
+                    id=conv_id,
+                    business_id=business.id,
+                    dataset_id=resolved_ds_id,
+                    title=query_text[:50]
+                )
+                db.add(db_conv)
+                db.flush()
 
-        # Add assistant turn
-        db.add(AIMessage(
-            id=str(uuid.uuid4()),
-            conversation_id=conv_id,
-            role="assistant",
-            content=result["content"],
-            metadata_json=json.dumps({
-                "model_used": result["model"],
-                "intent": result["intent"],
-                "grounded": result["grounded"],
-                "evidence": result.get("evidence", []),
-                "chart_spec": result.get("chart_spec"),
-                "resolved_query": result.get("resolved_query")
-            })
-        ))
-        db.commit()
-    except Exception as dbe:
-        logger.warning(f"Chat persistence notice: {dbe}")
+            # Add user turn
+            db.add(AIMessage(
+                id=str(uuid.uuid4()),
+                conversation_id=conv_id,
+                role="user",
+                content=query_text
+            ))
+
+            # Add assistant turn
+            db.add(AIMessage(
+                id=str(uuid.uuid4()),
+                conversation_id=conv_id,
+                role="assistant",
+                content=result["content"],
+                metadata_json=json.dumps({
+                    "model_used": result["model"],
+                    "intent": result["intent"],
+                    "grounded": result["grounded"],
+                    "evidence": result.get("evidence", []),
+                    "chart_spec": result.get("chart_spec"),
+                    "resolved_query": result.get("resolved_query")
+                })
+            ))
+            db.commit()
+        except Exception as dbe:
+            db.rollback()
+            logger.warning(f"Chat persistence notice: {dbe}")
 
     return {
         "conversation_id": conv_id,
@@ -223,6 +354,9 @@ async def central_ai_chat(
         "routing_reason": result["routing_reason"],
         "grounded": result["grounded"],
         "evidence": result.get("evidence", []),
+        "module": active_module,
+        "plan_code": logged_quota.get("plan_code"),
+        "ai_usage": logged_quota.get("ai_usage"),
         "tools_executed": result.get("evidence", []),
         "is_fallback": result.get("is_fallback", False),
         "chart_spec": result.get("chart_spec"),
@@ -506,3 +640,36 @@ def get_conversation_messages(
         }
         for m in messages
     ]
+
+
+@router.post("/multi-dataset/analyze-join")
+def analyze_multi_dataset_relationship(
+    req: MultiDatasetJoinRequest,
+    user: User = Depends(get_current_user),
+    business: Business = Depends(get_current_business),
+    db: Session = Depends(get_db)
+):
+    """Inspects two workspace datasets for safe join keys, cardinality, and duplicate/null risks."""
+    access = check_module_access(db, user, "data_intelligence")
+    if not access["allowed"]:
+        raise HTTPException(status_code=403, detail=access["reason"])
+
+    if access["plan_code"] == "starter_99":
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "PLAN_UPGRADE_REQUIRED",
+                "message": "Multi-dataset relationship analysis requires Smart (₹499/mo) or higher.",
+                "recommended_plan": "smart_499",
+                "upgrade_url": "#subscription",
+            }
+        )
+
+    ds_left = db.query(Dataset).filter(Dataset.id == req.left_dataset_id, Dataset.business_id == business.id).first()
+    ds_right = db.query(Dataset).filter(Dataset.id == req.right_dataset_id, Dataset.business_id == business.id).first()
+    if not ds_left or not ds_right:
+        raise HTTPException(status_code=404, detail="One or both datasets not found in your workspace.")
+
+    df_l = load_dataset_df(ds_left.file_path, original_filename=ds_left.filename)
+    df_r = load_dataset_df(ds_right.file_path, original_filename=ds_right.filename)
+    return analyze_dataset_join(df_l, ds_left.name, df_r, ds_right.name)

@@ -54,6 +54,81 @@ def run_automated_data_science_pipeline(
 
     # Copy raw dataframe for processing
     df = df_raw.copy()
+    cleaning_actions = []
+    generated_code_lines = [
+        "# AI-Generated EDA Data Cleaning Pipeline",
+        "import pandas as pd",
+        "import numpy as np",
+        "",
+        "df = df_raw.copy()",
+        "# 1. Normalize dirty null tokens across sheet",
+        "df = df.replace(['nan', 'NaN', 'None', 'NULL', 'null', 'N/A', 'n/a', 'NA', '--', '-', ''], np.nan)"
+    ]
+
+    # STAGE 0: PRE-EDA CLEANING (Normalize dirty nulls, broken currency strings, drop useless columns)
+    df = df.replace(["nan", "NaN", "None", "NULL", "null", "N/A", "n/a", "NA", "--", "-", ""], np.nan)
+
+    # Detect if this is a sparse multi-column basket sheet (like 0,1,2...21) BEFORE dropping sparse cols
+    raw_cols_str = [str(c).strip() for c in df.columns]
+    looks_like_basket = (
+        len(raw_cols_str) >= 4
+        and sum(1 for c in raw_cols_str if c.isdigit() or c.lower().startswith(("item", "col_", "unnamed"))) >= max(3, int(len(raw_cols_str) * 0.7))
+        and int(df.isnull().sum().sum()) > max(1, int(len(df) * 0.5))
+    )
+
+    # Drop useless columns: 100% empty, Unnamed index cols, >85% null (non-basket), constant zero-variance
+    dropped_cols_info = []
+    cols_to_drop = []
+    for col in list(df.columns):
+        col_str = str(col).strip()
+        s = df[col]
+        null_ratio = float(s.isnull().mean()) if len(df) > 0 else 1.0
+        n_uniq = int(s.nunique(dropna=True))
+
+        if null_ratio >= 1.0:
+            cols_to_drop.append(col)
+            dropped_cols_info.append((col_str, "100% empty / no data"))
+        elif col_str.lower().startswith("unnamed:") and (null_ratio > 0.5 or n_uniq == len(df)):
+            cols_to_drop.append(col)
+            dropped_cols_info.append((col_str, "useless Unnamed index column"))
+        elif not looks_like_basket and null_ratio > 0.85 and len(df) >= 10:
+            cols_to_drop.append(col)
+            dropped_cols_info.append((col_str, f"{round(null_ratio * 100, 1)}% missing values (sparse noise)"))
+        elif not looks_like_basket and n_uniq <= 1 and len(df) > 5 and not col_str.isdigit():
+            cols_to_drop.append(col)
+            dropped_cols_info.append((col_str, "constant / zero-variance column"))
+
+    if cols_to_drop and len(cols_to_drop) < len(df.columns):
+        df = df.drop(columns=cols_to_drop)
+        drop_names = [c for c, _ in dropped_cols_info]
+        generated_code_lines.append(f"df = df.drop(columns={drop_names!r})  # Removed useless/empty columns")
+        cleaning_actions.append({
+            "action": "Removed Useless Columns",
+            "description": f"AI dropped {len(cols_to_drop)} non-useful columns: " + ", ".join(f"'{c}' ({r})" for c, r in dropped_cols_info[:6]),
+            "impact": f"Dataset reduced to {len(df.columns)} clean, high-signal columns."
+        })
+
+    # Convert broken currency/numeric strings (e.g. '₹1,250.00', 'Rs. 450', '$99.5') to float64
+    converted_numeric_cols = []
+    for col in list(df.columns):
+        if df[col].dtype == object:
+            non_null = df[col].dropna().astype(str).str.strip()
+            if len(non_null) > 0:
+                cleaned_num_str = non_null.str.replace(r'[₹$€£,\s]|Rs\.?|INR|/-', '', regex=True)
+                parsed_nums = pd.to_numeric(cleaned_num_str, errors='coerce')
+                # Only convert if >75% of non-null values are valid numbers AND at least one had currency/comma formatting
+                if parsed_nums.notna().mean() >= 0.75 and non_null.str.contains(r'[₹$€£,]|\d', regex=True).all() and parsed_nums.notna().sum() > 0:
+                    full_cleaned = df[col].astype(str).str.strip().str.replace(r'[₹$€£,\s]|Rs\.?|INR|/-', '', regex=True)
+                    df[col] = pd.to_numeric(full_cleaned, errors='coerce')
+                    converted_numeric_cols.append(str(col))
+
+    if converted_numeric_cols:
+        generated_code_lines.append(f"for col in {converted_numeric_cols!r}: df[col] = pd.to_numeric(df[col].astype(str).str.replace(r'[₹$€£,\\s]|Rs\\.?|INR|/-', '', regex=True), errors='coerce')")
+        cleaning_actions.append({
+            "action": "Broken Numeric & Currency Conversion",
+            "description": f"Converted formatted/broken numeric strings into clean float64 values in: {', '.join(converted_numeric_cols)}.",
+            "impact": "Enabled accurate mathematical KPIs, histograms, and ML modeling."
+        })
 
     for col in df.columns:
         s = df[col]
@@ -85,8 +160,12 @@ def run_automated_data_science_pipeline(
             except Exception:
                 inferred_type = "categorical" if n_unique < 50 else "text"
         elif pd.api.types.is_numeric_dtype(s):
-            numeric_cols.append(col)
-            inferred_type = "numeric"
+            finite_count = int(pd.to_numeric(s, errors="coerce").replace([np.inf, -np.inf], np.nan).notna().sum())
+            if finite_count > 0:
+                numeric_cols.append(col)
+                inferred_type = "numeric"
+            else:
+                inferred_type = "empty"
         else:
             inferred_type = "categorical" if n_unique < 50 else "text"
 
@@ -106,8 +185,6 @@ def run_automated_data_science_pipeline(
     # -------------------------------------------------------------
     # STAGE 2: AUTOMATED SAFE DATA CLEANING
     # -------------------------------------------------------------
-    cleaning_actions = []
-
     # 1. Strip whitespace on string columns
     for col in categorical_cols + text_cols:
         if df[col].dtype == object:
@@ -124,12 +201,22 @@ def run_automated_data_science_pipeline(
             "impact": f"Retained {len(df):,} unique business transactions."
         })
 
+    # Detect Market-Basket / Multi-Column Sparse Transaction Dataset
+    is_basket = (
+        len(df.columns) >= 4
+        and len(numeric_cols) == 0
+        and len(datetime_cols) == 0
+        and int(df_raw.isnull().sum().sum()) > max(1, int(len(df) * 0.5))
+    )
+
     # 3. Safe Imputation of Missing Values
     total_imputed_cells = 0
     for col in numeric_cols:
+        df[col] = pd.to_numeric(df[col], errors="coerce").replace([np.inf, -np.inf], np.nan)
         missing_count = int(df[col].isnull().sum())
         if missing_count > 0:
-            median_val = float(df[col].median())
+            med_series = df[col].dropna()
+            median_val = float(med_series.median()) if not med_series.empty and np.isfinite(med_series.median()) else 0.0
             df[col] = df[col].fillna(median_val)
             total_imputed_cells += missing_count
             cleaning_actions.append({
@@ -138,18 +225,25 @@ def run_automated_data_science_pipeline(
                 "impact": f"Column '{col}' is now 100% complete."
             })
 
-    for col in categorical_cols:
-        missing_count = int(df[col].isnull().sum())
-        if missing_count > 0:
-            mode_series = df[col].mode()
-            fill_val = str(mode_series.iloc[0]) if not mode_series.empty else "Unknown"
-            df[col] = df[col].fillna(fill_val)
-            total_imputed_cells += missing_count
-            cleaning_actions.append({
-                "action": "Categorical Normalization",
-                "description": f"Imputed {missing_count} missing entries in '{col}' with dominant category '{fill_val}'.",
-                "impact": f"Categorical consistency ensured."
-            })
+    if not is_basket:
+        for col in categorical_cols:
+            missing_count = int(df[col].isnull().sum())
+            if missing_count > 0:
+                mode_series = df[col].mode()
+                fill_val = str(mode_series.iloc[0]) if not mode_series.empty else "Unknown"
+                df[col] = df[col].fillna(fill_val)
+                total_imputed_cells += missing_count
+                cleaning_actions.append({
+                    "action": "Categorical Normalization",
+                    "description": f"Imputed {missing_count} missing entries in '{col}' with dominant category '{fill_val}'.",
+                    "impact": "Categorical consistency ensured."
+                })
+    else:
+        cleaning_actions.append({
+            "action": "Market-Basket Schema Detected",
+            "description": f"Detected multi-column transaction basket structure ({len(df):,} rows x {len(df.columns)} item slots). Preserved empty slots as null instead of distorting product counts.",
+            "impact": "Accurate per-product frequency and basket-size analytics enabled."
+        })
 
     # Calculate Data Quality Score (0 to 100)
     raw_missing_total = int(df_raw.isnull().sum().sum())
@@ -169,10 +263,19 @@ def run_automated_data_science_pipeline(
     biz_meta = detect_business_mapping(df)
     mapping = biz_meta.get("mapping", {})
 
+    def _safe_num(val: Any, default: float = 0.0) -> float:
+        try:
+            f = float(val)
+            return f if np.isfinite(f) else default
+        except Exception:
+            return default
+
     primary_numeric = mapping.get("revenue") or mapping.get("sales")
+    if primary_numeric and primary_numeric not in numeric_cols:
+        primary_numeric = None
     if not primary_numeric and numeric_cols:
-        # Pick numeric column with greatest variance/sum
-        primary_numeric = max(numeric_cols, key=lambda c: float(df[c].sum()))
+        # Pick numeric column with greatest finite sum
+        primary_numeric = max(numeric_cols, key=lambda c: _safe_num(df[c].sum(), 0.0))
 
     primary_category = mapping.get("category") or mapping.get("product")
     if not primary_category and categorical_cols:
@@ -183,38 +286,87 @@ def run_automated_data_science_pipeline(
         primary_date = datetime_cols[0]
 
     headline_kpis = {}
-    if primary_numeric and primary_numeric in df.columns:
-        tot_val = float(df[primary_numeric].sum())
-        avg_val = float(df[primary_numeric].mean())
-        median_val = float(df[primary_numeric].median())
-        max_val = float(df[primary_numeric].max())
-        min_val = float(df[primary_numeric].min())
-        std_val = float(df[primary_numeric].std()) if len(df) > 1 else 0.0
-
-        # Outlier calculation (IQR rule)
-        q25 = float(df[primary_numeric].quantile(0.25))
-        q75 = float(df[primary_numeric].quantile(0.75))
-        iqr = q75 - q25
-        outlier_count = int(((df[primary_numeric] < (q25 - 1.5 * iqr)) | (df[primary_numeric] > (q75 + 1.5 * iqr))).sum())
-
+    basket_top_items = None
+    if is_basket:
+        stacked = df.stack().dropna().astype(str).str.strip()
+        stacked = stacked[(stacked != "") & (~stacked.str.lower().isin(["nan", "none", "null"]))]
+        item_counts = stacked.value_counts()
+        basket_sizes = df.notna().sum(axis=1).astype(float)
+        basket_top_items = item_counts
         headline_kpis = {
-            "primary_metric": primary_numeric,
-            "total_volume": round(tot_val, 2),
-            "average_value": round(avg_val, 2),
-            "median_value": round(median_val, 2),
-            "maximum_value": round(max_val, 2),
-            "minimum_value": round(min_val, 2),
-            "std_deviation": round(std_val, 2),
-            "outlier_count": outlier_count
+            "primary_metric": "Basket Items",
+            "total_volume": int(len(stacked)),
+            "unique_products": int(len(item_counts)),
+            "top_product": str(item_counts.index[0]) if not item_counts.empty else "N/A",
+            "average_value": round(_safe_num(basket_sizes.mean()), 2),
+            "median_value": round(_safe_num(basket_sizes.median()), 2),
+            "maximum_value": round(_safe_num(basket_sizes.max()), 2),
+            "minimum_value": round(_safe_num(basket_sizes.min()), 2),
+            "std_deviation": round(_safe_num(basket_sizes.std()), 2) if len(basket_sizes) > 1 else 0.0,
+            "outlier_count": 0
         }
+    elif primary_numeric and primary_numeric in df.columns:
+        num_series = pd.to_numeric(df[primary_numeric], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+        if not num_series.empty:
+            tot_val = _safe_num(num_series.sum())
+            avg_val = _safe_num(num_series.mean())
+            median_val = _safe_num(num_series.median())
+            max_val = _safe_num(num_series.max())
+            min_val = _safe_num(num_series.min())
+            std_val = _safe_num(num_series.std()) if len(num_series) > 1 else 0.0
+
+            # Outlier calculation (IQR rule)
+            q25 = _safe_num(num_series.quantile(0.25))
+            q75 = _safe_num(num_series.quantile(0.75))
+            iqr = q75 - q25
+            outlier_count = int(((num_series < (q25 - 1.5 * iqr)) | (num_series > (q75 + 1.5 * iqr))).sum())
+
+            headline_kpis = {
+                "primary_metric": primary_numeric,
+                "total_volume": round(tot_val, 2),
+                "average_value": round(avg_val, 2),
+                "median_value": round(median_val, 2),
+                "maximum_value": round(max_val, 2),
+                "minimum_value": round(min_val, 2),
+                "std_deviation": round(std_val, 2),
+                "outlier_count": outlier_count
+            }
 
     # -------------------------------------------------------------
     # STAGE 4: DYNAMIC VISUALIZATION SPECS
     # -------------------------------------------------------------
     charts = []
 
-    # Chart 1: Top Categories Distribution (Donut / Bar)
-    if primary_category and primary_category in df.columns:
+    # Chart 1: Market-Basket Top Products OR Top Categories Distribution
+    if is_basket and basket_top_items is not None and not basket_top_items.empty:
+        top10 = basket_top_items.head(10)
+        charts.append({
+            "id": "chart-category-distribution",
+            "title": "Top 10 Most Frequent Products (All Baskets)",
+            "type": "donut",
+            "data": {
+                "labels": [str(x) for x in top10.index.tolist()],
+                "values": [int(v) for v in top10.values.tolist()],
+                "metric_label": "Basket Appearances"
+            }
+        })
+        basket_sizes_arr = df.notna().sum(axis=1).to_numpy(dtype=float)
+        basket_sizes_arr = basket_sizes_arr[np.isfinite(basket_sizes_arr)]
+        if len(basket_sizes_arr) > 0:
+            bins = min(8, max(1, int(np.unique(basket_sizes_arr).size)))
+            hist_vals, bin_edges = np.histogram(basket_sizes_arr, bins=bins)
+            bin_labels = [f"{bin_edges[i]:.0f}-{bin_edges[i+1]:.0f}" for i in range(len(hist_vals))]
+            charts.append({
+                "id": "chart-numeric-hist",
+                "title": "Items per Transaction (Basket Size Distribution)",
+                "type": "bar",
+                "data": {
+                    "labels": bin_labels,
+                    "values": [int(x) for x in hist_vals.tolist()],
+                    "metric_label": "Transactions"
+                }
+            })
+    elif primary_category and primary_category in df.columns:
         if primary_numeric and primary_numeric in df.columns:
             cat_agg = df.groupby(primary_category)[primary_numeric].sum().sort_values(ascending=False).head(8)
             cat_labels = [str(x) for x in cat_agg.index.tolist()]
@@ -258,20 +410,33 @@ def run_automated_data_science_pipeline(
         except Exception:
             pass
 
-    # Chart 3: Numeric Distribution / Histogram
-    if primary_numeric and primary_numeric in df.columns:
-        hist_vals, bin_edges = np.histogram(df[primary_numeric], bins=8)
-        bin_labels = [f"{bin_edges[i]:.0f}-{bin_edges[i+1]:.0f}" for i in range(len(hist_vals))]
-        charts.append({
-            "id": "chart-numeric-hist",
-            "title": f"Frequency Distribution ({primary_numeric})",
-            "type": "bar",
-            "data": {
-                "labels": bin_labels,
-                "values": [int(x) for x in hist_vals.tolist()],
-                "metric_label": "Occurrences"
-            }
-        })
+    # Chart 3: Numeric Distribution / Histogram (strictly finite values only)
+    if not is_basket and primary_numeric and primary_numeric in df.columns:
+        finite_vals = (
+            pd.to_numeric(df[primary_numeric], errors="coerce")
+            .replace([np.inf, -np.inf], np.nan)
+            .dropna()
+            .to_numpy(dtype=float)
+        )
+        if len(finite_vals) > 0:
+            if float(finite_vals.min()) == float(finite_vals.max()):
+                val_str = f"{finite_vals.min():.0f}"
+                hist_vals = [int(len(finite_vals))]
+                bin_labels = [val_str]
+            else:
+                hist_arr, bin_edges = np.histogram(finite_vals, bins=8)
+                hist_vals = [int(x) for x in hist_arr.tolist()]
+                bin_labels = [f"{bin_edges[i]:.0f}-{bin_edges[i+1]:.0f}" for i in range(len(hist_vals))]
+            charts.append({
+                "id": "chart-numeric-hist",
+                "title": f"Frequency Distribution ({primary_numeric})",
+                "type": "bar",
+                "data": {
+                    "labels": bin_labels,
+                    "values": hist_vals,
+                    "metric_label": "Occurrences"
+                }
+            })
 
     # -------------------------------------------------------------
     # STAGE 5: AUTOMATED MACHINE LEARNING & PREDICTION
@@ -292,8 +457,11 @@ def run_automated_data_science_pipeline(
             feature_cols = [c for c in numeric_cols if c != target_col][:6]
 
             if target_col and feature_cols:
-                X = df[feature_cols].copy()
-                y = df[target_col].copy()
+                ml_df = df[feature_cols + [target_col]].replace([np.inf, -np.inf], np.nan).dropna()
+                if len(ml_df) < 15:
+                    raise ValueError("Insufficient finite rows for regression training.")
+                X = ml_df[feature_cols].copy()
+                y = ml_df[target_col].copy()
 
                 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
                 model = RandomForestRegressor(n_estimators=50, random_state=42, max_depth=6)
@@ -343,7 +511,15 @@ def run_automated_data_science_pipeline(
     avg_vol = headline_kpis.get("average_value", 0)
     outliers = headline_kpis.get("outlier_count", 0)
 
-    if primary_numeric:
+    if is_basket and basket_top_items is not None and not basket_top_items.empty:
+        top_name = str(basket_top_items.index[0])
+        top_cnt = int(basket_top_items.iloc[0])
+        insights.append({
+            "title": "Market-Basket Demand Leaders",
+            "type": "POSITIVE",
+            "summary": f"Analyzed {len(df):,} customer baskets containing {headline_kpis.get('unique_products', 0)} unique products. '{top_name}' is the #1 item ({top_cnt:,} appearances), with an average basket size of {headline_kpis.get('average_value', 0)} items."
+        })
+    elif primary_numeric:
         insights.append({
             "title": "Commercial Volume & Velocity",
             "type": "POSITIVE",
@@ -389,7 +565,8 @@ def run_automated_data_science_pipeline(
         "column_profiles": col_profiles,
         "cleaning_report": {
             "actions_taken": cleaning_actions,
-            "summary": f"Successfully performed {len(cleaning_actions)} automated cleaning operations. Zero manual intervention required."
+            "generated_code": "\n".join(generated_code_lines),
+            "summary": f"AI inspected '{dataset_name}' and performed {len(cleaning_actions)} automated EDA cleaning operations. Removed {len(cols_to_drop)} useless columns, converted {len(converted_numeric_cols)} broken numeric columns, and eliminated {initial_dups} duplicate rows."
         },
         "kpis": headline_kpis,
         "charts": charts,

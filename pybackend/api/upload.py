@@ -160,6 +160,25 @@ def _finalize_uploaded_temp_file(
         db=db,
         is_large=is_large
     )
+
+    # Automatic AI EDA Cleaning on upload (saves cleaned CSV + ready-to-use analysis)
+    if not is_large:
+        try:
+            from engines.auto_agent.auto_analyst_pipeline import run_automated_data_science_pipeline
+            cleaned_dir = user_dirs.get("cleaned") or user_dirs.get("processed") or user_dirs["root"]
+            cleaned_dir.mkdir(parents=True, exist_ok=True)
+            cleaned_path = cleaned_dir / f"{dataset_id}_cleaned.csv"
+            auto_res = run_automated_data_science_pipeline(
+                df,
+                dataset_name=display_name or Path(original_filename).stem,
+                cleaned_file_path=cleaned_path
+            )
+            res["auto_cleaned"] = True
+            res["cleaning_summary"] = auto_res.get("cleaning_report", {}).get("summary", "")
+            res["download_cleaned_url"] = f"/api/auto-agent/download-cleaned/{dataset_id}"
+        except Exception:
+            res["auto_cleaned"] = False
+
     res["validation"] = val_result
     return res
 

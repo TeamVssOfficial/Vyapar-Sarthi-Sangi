@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import User, UserSubscription
 from auth.dependencies import get_current_user
-from services.subscription_service import get_user_subscription, format_to_ist_str
+from services.subscription_service import get_user_subscription, format_to_ist_str, check_module_access
 
 
 async def require_active_subscription(
@@ -94,3 +94,26 @@ async def require_admin_role(
             detail="Access restricted: Company Administrator role required."
         )
     return user
+
+
+def require_module_access(module_key: str):
+    """FastAPI dependency factory enforcing plan-level module entitlements."""
+    async def _guard(
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        res = check_module_access(db, user, module_key)
+        if not res["allowed"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "MODULE_NOT_IN_PLAN",
+                    "module": module_key,
+                    "plan_code": res["plan_code"],
+                    "message": res["reason"],
+                    "recommended_plan": res.get("recommended_plan", "smart_499"),
+                    "upgrade_url": "#subscription",
+                }
+            )
+        return res
+    return _guard

@@ -16,6 +16,9 @@ export async function renderInventory(container) {
         </div>
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button id="btn-reset-inventory" class="btn btn-outline" style="font-size: 12px; font-weight: 700; padding: 8px 14px; color: #DC2626; border-color: #FCA5A5;">
+            🗑️ Reset Inventory
+          </button>
           <button id="btn-sync-inventory-dataset" class="btn btn-outline" style="font-size: 12px; font-weight: 700; padding: 8px 16px; display: inline-flex; align-items: center; gap: 6px;">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
             Sync from Active Dataset
@@ -546,6 +549,24 @@ export async function renderInventory(container) {
       } finally {
         syncBtn.disabled = false;
         syncBtn.innerText = "Sync from Active Dataset";
+      }
+    };
+  }
+
+  // Reset Inventory Handler
+  const resetBtn = container.querySelector("#btn-reset-inventory");
+  if (resetBtn) {
+    resetBtn.onclick = async () => {
+      if (!confirm("Are you sure you want to clear all inventory products and stock history so you can sync fresh data?")) return;
+      resetBtn.disabled = true;
+      try {
+        const res = await API.resetInventory();
+        showToast(res.message, "success");
+        await loadInventoryData();
+      } catch (err) {
+        alert(`Reset error: ${err.message}`);
+      } finally {
+        resetBtn.disabled = false;
       }
     };
   }

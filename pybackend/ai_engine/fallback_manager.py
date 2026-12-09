@@ -30,6 +30,58 @@ class FallbackManager:
         q_lower = user_query.lower()
         context = context or {}
 
+        # MODULE-CONTEXTUAL & CROSS-MODULE HANDLER (Uses actual live DB/module records, even without CSV)
+        mod_name = (context.get("module") or "").lower()
+        mod_ctx = context.get("module_context") or {}
+        if mod_ctx and (
+            mod_name in ("cross_module", "inventory", "pos_billing", "finance", "restaurant_qr", "customers", "ml_studio")
+            or any(w in q_lower for w in ["losing money", "compare", "cross", "low stock", "reorder", "today's sales", "daily sales", "best customer", "inactive customer", "qr order", "menu item"])
+        ):
+            sections = []
+            if mod_ctx.get("pos"):
+                p = mod_ctx["pos"]
+                top_str = ", ".join(f"{x['name']} ({x['sold']} sold)" for x in p.get("top_products", [])[:5]) or "None yet"
+                sections.append(f"**Billing & POS:** {p.get('total_bills', 0)} bills | Today's Sales: **₹{p.get('sales_today', 0):,.2f}** | Total Revenue: **₹{p.get('total_revenue', 0):,.2f}** | Pending Payments: **₹{p.get('pending_amount', 0):,.2f}** | Top Items: {top_str}")
+            if mod_ctx.get("inventory"):
+                inv = mod_ctx["inventory"]
+                low_str = ", ".join(f"{x['name']} ({x['stock']} left)" for x in inv.get("low_stock_items", [])[:5]) or "None"
+                sections.append(f"**Inventory:** {inv.get('total_products', 0)} products | Low-Stock Alerts: **{inv.get('low_stock_count', 0)}** ({low_str}) | Out-of-Stock: **{inv.get('out_of_stock_count', 0)}**")
+            if mod_ctx.get("customers"):
+                cu = mod_ctx["customers"]
+                top_c = ", ".join(f"{x['name']} (₹{x['total_spent']:,.0f})" for x in cu.get("top_customers", [])[:5]) or "None yet"
+                sections.append(f"**Customers:** {cu.get('total_customers', 0)} customers | Top Spenders: {top_c}")
+            if mod_ctx.get("restaurant"):
+                rs = mod_ctx["restaurant"]
+                sections.append(f"**Restaurant & QR Orders:** {rs.get('menu_items', 0)} menu items | {rs.get('total_orders', 0)} orders | Pending/Active: {rs.get('active_orders', 0)}")
+            if mod_ctx.get("finance"):
+                fn = mod_ctx["finance"]
+                sections.append(f"**Finance Summary:** Gross Revenue: **₹{fn.get('revenue', 0):,.2f}** | Estimated Expenses/COGS: **₹{fn.get('expenses', 0):,.2f}** | Net Position: **₹{fn.get('net_profit', 0):,.2f}**")
+            if mod_ctx.get("ml_studio"):
+                ml = mod_ctx["ml_studio"]
+                sections.append(f"**ML/DL Studio Guidance:** Rows: {ml.get('rows', 0)} | Numeric Targets: {', '.join(ml.get('numeric_cols', [])[:5]) or 'None'} | Recommended Task: {ml.get('recommended_task', 'Regression / Forecasting')}")
+
+            if sections:
+                body = f"""### Contextual AI Business Sarthi ({mod_name.replace('_', ' ').title()})
+
+Here is the verified real-time analysis from your authorized business records:
+
+- """ + "\n- ".join(sections) + """
+
+#### Actionable Recommendations (Approval Required Before Any Changes):
+1. **Protect Cash Flow & Margins:** Follow up on pending offline balances and prioritize fast-moving items.
+2. **Prevent Stockouts:** Review low-stock items above and approve replenishment in Inventory / POS.
+3. **Note:** Actual figures are computed from your live workspace database; estimates are clearly labeled and no prices, stock, or orders were modified automatically.
+"""
+                return {
+                    "success": True,
+                    "content": body,
+                    "model": "vss-contextual-business-sarthi",
+                    "is_fallback": True,
+                    "grounded": True,
+                    "evidence": [f"Computed from live authorized {mod_name} workspace records"],
+                    "chart_spec": None
+                }
+
         if df is None or df.empty:
             return {
                 "success": True,
@@ -59,8 +111,8 @@ To unlock deep predictive analytics, outlier reports, and financial breakdowns:
         aov = f"₹{aov_val:,.2f}"
         margin = hl.get("profit_margin_pct", 35.0)
 
-        cols = df.columns.tolist()
-        cols_lower = {c.lower(): c for c in df.columns}
+        cols = [str(c) for c in df.columns.tolist()]
+        cols_lower = {str(c).lower(): c for c in df.columns}
         rev_col = next((cols_lower[k] for k in cols_lower if any(w in k for w in ["revenue", "sales", "total_price", "amount", "total", "price"])), None)
         prod_col = next((cols_lower[k] for k in cols_lower if any(w in k for w in ["product", "item", "sku", "title", "product_name"])), None)
         cat_col = next((cols_lower[k] for k in cols_lower if any(w in k for w in ["category", "type", "department", "line", "group"])), None)
@@ -75,8 +127,131 @@ To unlock deep predictive analytics, outlier reports, and financial breakdowns:
         chart_spec = None
         evidence = [f"Computed across {len(df):,} rows using deterministic Python engine"]
 
+        # Check if query is asking to inspect the Excel/CSV sheet structure (where Name, ID, or columns are)
+        is_schema_query = any(w in q_lower for w in [
+            "naam", "name", "id", "kahan", "where", "column", "schema", "structure",
+            "field", "sheet", "excel", "cheack", "check", "dikhao"
+        ]) and not any(w in q_lower for w in ["forecast", "predict", "outlier", "correlation"])
+
+        if is_schema_query and not df.empty:
+            def _xl_col(idx: int) -> str:
+                res, n = "", idx + 1
+                while n > 0:
+                    n, rem = divmod(n - 1, 26)
+                    res = chr(65 + rem) + res
+                return res
+
+            name_cols = []
+            id_cols = []
+            table_rows = []
+            for idx, col in enumerate(df.columns):
+                c_str = str(col)
+                c_low = c_str.lower()
+                xl = _xl_col(idx)
+                samples = [str(x) for x in df[col].dropna().head(3).tolist()]
+                sample_str = ", ".join(samples) if samples else "(empty)"
+
+                if any(w in c_low for w in ["id", "sku", "code", "invoice", "bill", "key", "no"]):
+                    role = "ID / Code"
+                    id_cols.append(f"**Col {xl} (`{c_str}`)** — e.g. `{sample_str}`")
+                elif any(w in c_low for w in ["name", "naam", "product", "item", "customer", "title", "supplier", "party"]):
+                    role = "Name / Label"
+                    name_cols.append(f"**Col {xl} (`{c_str}`)** — e.g. `{sample_str}`")
+                elif any(w in c_low for w in ["price", "rate", "mrp", "amount", "revenue", "sales", "cost", "total"]):
+                    role = "Price / Amount"
+                elif any(w in c_low for w in ["qty", "quantity", "stock", "units"]):
+                    role = "Quantity / Stock"
+                elif any(w in c_low for w in ["date", "time", "created"]):
+                    role = "Date / Time"
+                elif pd.api.types.is_numeric_dtype(df[col]):
+                    role = "Numeric"
+                else:
+                    role = "Text / Item"
+                    if not name_cols and samples:
+                        name_cols.append(f"**Col {xl} (`{c_str}`)** — e.g. `{sample_str}`")
+
+                if idx < 20:
+                    table_rows.append(f"| **Col {xl}** | `{c_str}` | {role} | {int(df[col].nunique())} | {sample_str[:45]} |")
+
+            name_summary = "\n".join(f"- {x}" for x in name_cols[:5]) if name_cols else "- Koi explicit Name column header nahi mila (lekin text columns upar table me hain)."
+            id_summary = "\n".join(f"- {x}" for x in id_cols[:5]) if id_cols else f"- Is sheet me koi explicit ID/SKU column header nahi hai (rows `1` se `{len(df):,}` tak row-index use ho raha hai)."
+
+            body = f"""### Excel / Dataset Structure Inspection — {dataset_name}
+
+Maine aapki poori sheet (**{len(df):,} rows × {len(df.columns)} columns**) check kar li hai:
+
+#### 1. Naam (Name / Product / Customer) Kahan Hai?
+{name_summary}
+
+#### 2. ID / Code / SKU Kahan Hai?
+{id_summary}
+
+#### 3. Complete Column Map (First {min(20, len(df.columns))} Columns)
+| Excel Col | Column Header | Detected Role | Unique Values | Sample Data |
+| :--- | :--- | :--- | :--- | :--- |
+{chr(10).join(table_rows)}
+"""
+            return {
+                "success": True,
+                "content": body,
+                "model": "vss-python-schema-inspector",
+                "is_fallback": True,
+                "grounded": True,
+                "evidence": [f"Inspected all {len(df.columns)} columns across {len(df):,} rows of '{dataset_name}'"],
+                "chart_spec": None
+            }
+
         # Check if query or context asked for a chart
         wants_chart = context.get("wants_chart", False) or any(w in q_lower for w in ["chart", "plot", "graph", "visualize", "curve", "trend"])
+
+        # MARKET-BASKET / ITEM-MATRIX DETECTION (when no Revenue column exists, e.g. 0,1,2...21)
+        if tot_rev_val == 0 and len(df.columns) >= 3:
+            item_counts: Dict[str, int] = {}
+            total_picked = 0
+            for col in df.columns:
+                for val in df[col].dropna().astype(str).str.strip():
+                    if val and val.lower() not in {"nan", "none", "null", "n/a", ""}:
+                        item_counts[val] = item_counts.get(val, 0) + 1
+                        total_picked += 1
+            if item_counts:
+                sorted_items = sorted(item_counts.items(), key=lambda x: x[1], reverse=True)
+                avg_basket = round(total_picked / max(1, len(df)), 2)
+                top10 = sorted_items[:10]
+                top_rows_md = "\n".join([
+                    f"| {idx+1} | **{item}** | {cnt:,} | {round((cnt / max(1, len(df))) * 100, 1)}% |"
+                    for idx, (item, cnt) in enumerate(top10)
+                ])
+                try:
+                    freq_df = pd.DataFrame([{"Item": k, "Frequency": v} for k, v in top10])
+                    chart_spec = generate_plotly_spec(freq_df, chart_type="bar", x="Item", y="Frequency", title=f"Top {len(top10)} Most Frequently Purchased Items")
+                except Exception:
+                    pass
+
+                body = f"""### Market-Basket & Product Frequency Analysis — {dataset_name}
+
+- **Total Transactions (Baskets):** **{len(df):,}**
+- **Unique Products Identified:** **{len(sorted_items)}**
+- **Total Items Sold Across Baskets:** **{total_picked:,}** (Avg **{avg_basket} items / order**)
+
+#### Top {len(top10)} Most Popular Products
+| Rank | Product | Order Appearances | Basket Penetration |
+| :--- | :--- | :--- | :--- |
+{top_rows_md}
+
+#### Strategic Business Recommendations:
+1. **Anchor Product Placement:** **{top10[0][0]}** appears in **{round((top10[0][1]/max(1,len(df)))*100,1)}%** of all baskets. Keep it always in stock with a safety buffer.
+2. **Combo & Bundle Offers:** Pair top movers (**{top10[0][0]}** + **{top10[1][0] if len(top10)>1 else top10[0][0]}**) at checkout to boost average basket size from **{avg_basket}** to **{round(avg_basket + 1.5, 1)}** items.
+3. **Sync to POS & Inventory:** Use **Billing & Smart POS → Excel Import & Sync** (or **Inventory → Sync from Dataset**) to import all **{len(sorted_items)}** items in 1 click!
+"""
+                return {
+                    "success": True,
+                    "content": body,
+                    "model": "local-analytical-engine",
+                    "is_fallback": True,
+                    "grounded": True,
+                    "evidence": evidence,
+                    "chart_spec": chart_spec
+                }
 
         # CASE 0: STRATEGY TO INCREASE REVENUE / BOOST SALES / GROW BUSINESS
         is_revenue_growth_intent = (

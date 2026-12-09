@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import User, Business, Dataset, MLModel, Prediction, AuditLog
 from auth.dependencies import get_current_user, get_current_business
-from auth.subscription_guard import require_active_subscription
+from auth.subscription_guard import require_active_subscription, require_module_access
 from config import settings
 from api.datasets import load_dataset_df
 from engines.ml.task_detection import detect_ml_tasks
@@ -20,7 +20,11 @@ from engines.ml.training import (
     train_clustering_model
 )
 
-router = APIRouter(prefix="/api/ml", tags=["Machine Learning Studio"])
+router = APIRouter(
+    prefix="/api/ml",
+    tags=["Machine Learning Studio"],
+    dependencies=[Depends(require_module_access("ml_studio"))]
+)
 
 MODELS_DIR = settings.STORAGE_DIR / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)

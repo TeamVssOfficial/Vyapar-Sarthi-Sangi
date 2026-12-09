@@ -20,3 +20,4 @@ dnspython>=2.6.0
 cryptography>=42.0.0
 python-dotenv>=1.0.0
 joblib>=1.4.0
+razorpay>=1.4.2

@@ -128,6 +128,44 @@ export async function renderAdminSubscriptions(container) {
         </div>
       </div>
 
+      <!-- 4-Tier Plan Configurator & AI Usage Monitor -->
+      <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px; margin-bottom: 24px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.03);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
+          <div>
+            <h3 style="font-size: 16px; font-weight: 800; color: #14233D; margin: 0;">4-Tier Plan Pricing, AI Quotas & Usage Control</h3>
+            <p style="font-size: 12px; color: #64748B; margin: 2px 0 0 0;">Configure plan prices, monthly AI request limits, dataset limits, and assign tiers to users.</p>
+          </div>
+          <div id="admin-ai-usage-pill" style="background: #F7F6F2; border: 1px solid #CBD5E1; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 700; color: #14233D;">
+            Loading AI usage...
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; background: #F8FAFC; padding: 14px; border-radius: 8px; border: 1px solid #E2E8F0;">
+          <div>
+            <label style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">Target Plan</label>
+            <select id="admin-cfg-plan-code" style="width: 100%; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px;">
+              <option value="starter_99">Starter (₹99)</option>
+              <option value="smart_499">Smart (₹499)</option>
+              <option value="pro_1999">Professional (₹1,999)</option>
+              <option value="business_4999">Business Premium (₹4,999)</option>
+              <option value="free_trial">Free Trial</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">Price (₹/mo)</label>
+            <input id="admin-cfg-price" type="number" placeholder="e.g. 499" style="width: 100%; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px;" />
+          </div>
+          <div>
+            <label style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">Monthly AI Quota</label>
+            <input id="admin-cfg-ai-quota" type="number" placeholder="e.g. 150" style="width: 100%; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px;" />
+          </div>
+          <div>
+            <label style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">Dataset Limit (MB)</label>
+            <input id="admin-cfg-ds-mb" type="number" placeholder="e.g. 100" style="width: 100%; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px;" />
+          </div>
+          <button id="admin-btn-save-plan-cfg" class="btn btn-saffron" style="padding: 8px 14px; font-size: 12px; font-weight: 800;">Save Plan Config</button>
+        </div>
+      </div>
+
       <!-- Audit History of Trial Modifications -->
       <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.03);">
         <h3 style="font-size: 16px; font-weight: 800; color: #14233D; margin: 0 0 12px 0;">
@@ -288,8 +326,39 @@ export async function renderAdminSubscriptions(container) {
       // 2. Fetch users table
       await loadUsersTable();
 
-      // 3. Fetch extensions log
+      // 3. Fetch extensions log & AI usage metrics
       await loadExtensionsLog();
+      try {
+        const aiRes = await API.adminGetAiUsage();
+        const ai = aiRes.ai_usage || {};
+        const pill = container.querySelector("#admin-ai-usage-pill");
+        if (pill) {
+          pill.textContent = `AI Requests (${ai.month_key || "Current"}): ${ai.total_ai_requests || 0} | Blocked: ${ai.blocked_requests || 0} | Cost: $${ai.estimated_cost_usd || 0}`;
+        }
+      } catch (e) {}
+
+      const saveCfgBtn = container.querySelector("#admin-btn-save-plan-cfg");
+      if (saveCfgBtn) {
+        saveCfgBtn.onclick = async () => {
+          const code = container.querySelector("#admin-cfg-plan-code").value;
+          const pVal = container.querySelector("#admin-cfg-price").value;
+          const qVal = container.querySelector("#admin-cfg-ai-quota").value;
+          const dVal = container.querySelector("#admin-cfg-ds-mb").value;
+          const ent = {};
+          if (qVal) ent.ai_quota_monthly = Number(qVal);
+          if (dVal) ent.max_dataset_mb = Number(dVal);
+          try {
+            await API.configureSubscriptionPlan({
+              plan_code: code,
+              price_inr: pVal ? Number(pVal) : undefined,
+              entitlements: Object.keys(ent).length ? ent : undefined
+            });
+            showAlert(`Updated '${code}' configuration successfully.`, "success");
+          } catch (err) {
+            showAlert(err.message || "Failed to update plan", "error");
+          }
+        };
+      }
 
     } catch (err) {
       console.error("Admin subscription load error:", err);

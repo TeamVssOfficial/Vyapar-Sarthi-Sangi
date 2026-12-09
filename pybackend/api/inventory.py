@@ -17,10 +17,15 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import User, Business, Dataset
 from auth.dependencies import get_current_user, get_current_business
+from auth.subscription_guard import require_module_access
 from api.datasets import load_dataset_df
 from config import settings
 
-router = APIRouter(prefix="/api/inventory", tags=["Inventory Management"])
+router = APIRouter(
+    prefix="/api/inventory",
+    tags=["Inventory Management"],
+    dependencies=[Depends(require_module_access("inventory"))]
+)
 
 # In-memory inventory state cache per business: business_id -> { "products": [...], "movements": [...] }
 _INVENTORY_STORES: Dict[str, Dict[str, Any]] = {}
@@ -62,79 +67,26 @@ def _get_store(business_id: str) -> Dict[str, Any]:
             with open(file_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict) and "products" in data:
+                    # Clean out legacy hardcoded demo truck/motorcycle items if still present
+                    legacy_ids = {"prod-001", "prod-002", "prod-003", "prod-004"}
+                    legacy_names = {"Classic Vintage Sedans", "Heavy Transport Trucks", "Precision Diecast Models", "Retro Cruising Motorcycles"}
+                    data["products"] = [
+                        p for p in data.get("products", [])
+                        if p.get("id") not in legacy_ids and p.get("name") not in legacy_names
+                    ]
+                    data["movements"] = [
+                        m for m in data.get("movements", [])
+                        if m.get("id") not in {"mov-01", "mov-02"} and m.get("product_name") not in legacy_names
+                    ]
                     _INVENTORY_STORES[business_id] = data
                     return data
         except Exception as e:
             print(f"Warning: could not read inventory cache file for {business_id}:", e)
 
-    # Seed baseline items for brand new workspaces
+    # Clean empty store for new workspaces (no fake truck/sedan dummy data)
     default_store = {
-        "products": [
-            {
-                "id": "prod-001",
-                "name": "Classic Vintage Sedans",
-                "sku": "SKU-VSS-101",
-                "category": "Automotive",
-                "current_stock": 28,
-                "reorder_threshold": 30,
-                "unit_cost": 2450.0,
-                "supplier": "Apex Auto Logistics",
-                "status": "LOW_STOCK"
-            },
-            {
-                "id": "prod-002",
-                "name": "Heavy Transport Trucks",
-                "sku": "SKU-VSS-102",
-                "category": "Commercial",
-                "current_stock": 142,
-                "reorder_threshold": 40,
-                "unit_cost": 4800.0,
-                "supplier": "Bharat Freight Corp",
-                "status": "HEALTHY"
-            },
-            {
-                "id": "prod-003",
-                "name": "Precision Diecast Models",
-                "sku": "SKU-VSS-103",
-                "category": "Collectibles",
-                "current_stock": 610,
-                "reorder_threshold": 100,
-                "unit_cost": 420.0,
-                "supplier": "Imperial Crafts",
-                "status": "HEALTHY"
-            },
-            {
-                "id": "prod-004",
-                "name": "Retro Cruising Motorcycles",
-                "sku": "SKU-VSS-104",
-                "category": "Motorcycles",
-                "current_stock": 14,
-                "reorder_threshold": 25,
-                "unit_cost": 1850.0,
-                "supplier": "Royal Velocity",
-                "status": "CRITICAL_LOW"
-            }
-        ],
-        "movements": [
-            {
-                "id": "mov-01",
-                "product_id": "prod-001",
-                "product_name": "Classic Vintage Sedans",
-                "movement_type": "OUT",
-                "quantity": 12,
-                "timestamp": time.time() - 86400,
-                "reason": "Wholesale Order Dispatch"
-            },
-            {
-                "id": "mov-02",
-                "product_id": "prod-003",
-                "product_name": "Precision Diecast Models",
-                "movement_type": "IN",
-                "quantity": 150,
-                "timestamp": time.time() - 43200,
-                "reason": "Supplier Shipment Received"
-            }
-        ]
+        "products": [],
+        "movements": []
     }
     _INVENTORY_STORES[business_id] = default_store
     _save_store(business_id)
@@ -324,62 +276,98 @@ def sync_inventory_from_dataset(
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
-    df = load_dataset_df(dataset.file_path)
+    df = load_dataset_df(dataset.file_path, original_filename=dataset.filename)
+    # Drop useless Unnamed index columns (so 'Unnamed: 0' never matches 'name'!)
+    unnamed_cols = [c for c in df.columns if str(c).strip().lower().startswith("unnamed:")]
+    if unnamed_cols and len(unnamed_cols) < len(df.columns):
+        df = df.drop(columns=unnamed_cols)
     store = _get_store(business.id)
 
-    # Autodetect product, quantity, price, category columns
-    prod_col = next((c for c in df.columns if any(k in c.lower() for k in ["product", "item", "description", "title", "sku", "name", "goods", "service", "particular"])), None)
-    qty_col = next((c for c in df.columns if any(k in c.lower() for k in ["qty", "quantity", "stock", "units", "count", "pieces", "nos", "pcs", "volume"])), None)
-    price_col = next((c for c in df.columns if any(k in c.lower() for k in ["price", "cost", "rate", "amount", "total", "subtotal", "val", "inr"])), None)
-    cat_col = next((c for c in df.columns if any(k in c.lower() for k in ["category", "group", "type", "dept", "department", "segment"])), None)
-
-    if not prod_col:
-        # Fallback to the first non-numeric text column
-        text_cols = [c for c in df.columns if df[c].dtype == object or str(df[c].dtype).startswith("str")]
-        if text_cols:
-            prod_col = text_cols[0]
-        else:
-            raise HTTPException(status_code=400, detail="Could not identify product/item column in this dataset.")
-
-    synced_count = 0
-    grouped = df.groupby(prod_col)
+    # Check if this is a Market-Basket / Multi-Column Transaction CSV (e.g. headers "0,1,2..." or "Item 1, Item 2...")
+    cols_str = [str(c).strip() for c in df.columns]
+    numeric_or_item_headers = sum(
+        1 for c in cols_str if c.isdigit() or c.lower().startswith(("item", "col_", "unnamed"))
+    )
+    is_basket = (len(cols_str) >= 3 and numeric_or_item_headers >= max(3, int(len(cols_str) * 0.7)))
 
     new_products = []
-    for name, group in grouped:
-        str_name = str(name).strip()
-        if not str_name or str_name.lower() in {"nan", "none", "total", "null", "n/a", ""}:
-            continue
+    if is_basket:
+        # Melt all columns to extract every unique product and its transaction frequency
+        counts: Dict[str, int] = {}
+        for col in df.columns:
+            vals = df[col].dropna().astype(str).str.strip()
+            for v in vals:
+                if not v or v.lower() in {"nan", "none", "null", "n/a", ""}:
+                    continue
+                counts[v] = counts.get(v, 0) + 1
 
-        units = int(pd.to_numeric(group[qty_col], errors="coerce").fillna(0).sum()) if qty_col else max(10, len(group) * 5)
-        avg_price = float(pd.to_numeric(group[price_col], errors="coerce").fillna(0).mean()) if price_col else 450.0
-        if avg_price <= 0:
-            avg_price = 250.0
+        for idx, (str_name, freq) in enumerate(sorted(counts.items(), key=lambda x: x[1], reverse=True)[:200]):
+            units = max(10, freq)
+            reorder_point = max(10, int(units * 0.20))
+            clean_code = "".join(c for c in str_name if c.isalnum())[:4].upper() or "SKU"
+            new_products.append({
+                "id": f"synced-{uuid.uuid4().hex[:8]}",
+                "name": str_name,
+                "sku": f"SKU-{clean_code}-{idx + 101}",
+                "category": "Grocery & General",
+                "current_stock": units,
+                "reorder_threshold": reorder_point,
+                "unit_cost": 100.0,
+                "supplier": f"Dataset ({dataset.name[:16]})",
+                "status": "HEALTHY" if units > reorder_point else "LOW_STOCK"
+            })
+    else:
+        # Autodetect product, quantity, price, category columns
+        prod_col = next((c for c in df.columns if any(k in str(c).lower() for k in ["product", "item", "description", "title", "sku", "name", "goods", "service", "particular"])), None)
+        qty_col = next((c for c in df.columns if any(k in str(c).lower() for k in ["qty", "quantity", "stock", "units", "count", "pieces", "nos", "pcs", "volume"])), None)
+        price_col = next((c for c in df.columns if any(k in str(c).lower() for k in ["price", "cost", "rate", "amount", "total", "subtotal", "val", "inr"])), None)
+        cat_col = next((c for c in df.columns if any(k in str(c).lower() for k in ["category", "group", "type", "dept", "department", "segment"])), None)
 
-        category_name = "Extracted Catalog"
-        if cat_col and cat_col in group.columns:
-            first_cat = str(group[cat_col].dropna().iloc[0]).strip() if len(group[cat_col].dropna()) > 0 else ""
-            if first_cat and first_cat.lower() not in ["nan", "none"]:
-                category_name = first_cat
+        if not prod_col:
+            text_cols = [c for c in df.columns if df[c].dtype == object or str(df[c].dtype).startswith("str")]
+            if text_cols:
+                prod_col = text_cols[0]
+            else:
+                raise HTTPException(status_code=400, detail="Could not identify product/item column in this dataset.")
 
-        reorder_point = max(10, int(units * 0.20))
+        synced_count = 0
+        grouped = df.groupby(prod_col)
 
-        clean_code = "".join(c for c in str_name if c.isalnum())[:4].upper() or "SKU"
-        sku_code = f"SKU-{clean_code}-{len(new_products) + 101}"
+        for name, group in grouped:
+            str_name = str(name).strip()
+            if not str_name or str_name.lower() in {"nan", "none", "total", "null", "n/a", ""}:
+                continue
 
-        new_products.append({
-            "id": f"synced-{uuid.uuid4().hex[:8]}",
-            "name": str_name,
-            "sku": sku_code,
-            "category": category_name,
-            "current_stock": units,
-            "reorder_threshold": reorder_point,
-            "unit_cost": round(avg_price, 2),
-            "supplier": f"Supplier ({dataset.name[:16]})",
-            "status": "HEALTHY" if units > reorder_point else "LOW_STOCK"
-        })
-        synced_count += 1
-        if synced_count >= 100:
-            break
+            units = int(pd.to_numeric(group[qty_col], errors="coerce").fillna(0).sum()) if qty_col else max(10, len(group) * 5)
+            avg_price = float(pd.to_numeric(group[price_col], errors="coerce").fillna(0).mean()) if price_col else 450.0
+            if avg_price <= 0:
+                avg_price = 250.0
+
+            category_name = "Extracted Catalog"
+            if cat_col and cat_col in group.columns:
+                first_cat = str(group[cat_col].dropna().iloc[0]).strip() if len(group[cat_col].dropna()) > 0 else ""
+                if first_cat and first_cat.lower() not in ["nan", "none"]:
+                    category_name = first_cat
+
+            reorder_point = max(10, int(units * 0.20))
+
+            clean_code = "".join(c for c in str_name if c.isalnum())[:4].upper() or "SKU"
+            sku_code = f"SKU-{clean_code}-{len(new_products) + 101}"
+
+            new_products.append({
+                "id": f"synced-{uuid.uuid4().hex[:8]}",
+                "name": str_name,
+                "sku": sku_code,
+                "category": category_name,
+                "current_stock": units,
+                "reorder_threshold": reorder_point,
+                "unit_cost": round(avg_price, 2),
+                "supplier": f"Supplier ({dataset.name[:16]})",
+                "status": "HEALTHY" if units > reorder_point else "LOW_STOCK"
+            })
+            synced_count += 1
+            if synced_count >= 100:
+                break
 
     if new_products:
         store["products"] = new_products
@@ -390,3 +378,13 @@ def sync_inventory_from_dataset(
         "products_count": len(new_products),
         "products": new_products
     }
+
+
+@router.post("/reset")
+def reset_inventory_store(
+    business: Business = Depends(get_current_business)
+):
+    """Clears all products and movement history for this workspace so fresh data can be synced."""
+    _INVENTORY_STORES[business.id] = {"products": [], "movements": []}
+    _save_store(business.id)
+    return {"message": "Inventory reset complete. All old products cleared.", "products_count": 0}

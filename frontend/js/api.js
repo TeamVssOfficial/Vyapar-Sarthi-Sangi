@@ -685,6 +685,16 @@ export const API = {
   getCurrentSubscription() {
     return this.request("/api/subscriptions/current");
   },
+  getMyEntitlements() {
+    return this.request("/api/subscriptions/entitlements");
+  },
+  redeemTesterCode(payload) {
+    invalidateApiCache();
+    return this.request("/api/subscriptions/redeem-tester-code", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+  },
   startFreeTrial(businessId) {
     invalidateApiCache();
     return this.request("/api/subscriptions/start-trial", {
@@ -692,7 +702,7 @@ export const API = {
       body: JSON.stringify({ business_id: businessId || null })
     });
   },
-  createSubscriptionOrder(businessId, planCode = "vyapar_business") {
+  createSubscriptionOrder(businessId, planCode = "smart_499") {
     return this.request("/api/subscriptions/create-order", {
       method: "POST",
       body: JSON.stringify({ business_id: businessId || null, plan_code: planCode })
@@ -728,5 +738,177 @@ export const API = {
   },
   getAdminExtensionsLog(limit = 50) {
     return this.request(`/api/subscriptions/admin/extensions-log?limit=${limit}`);
+  },
+  adminAssignUserPlan(payload) {
+    invalidateApiCache();
+    return this.request("/api/subscriptions/admin/assign-plan", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+  },
+  adminGetAiUsage() {
+    return this.request("/api/subscriptions/admin/ai-usage");
+  },
+  askContextualAI(payload) {
+    return this.request("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+  },
+  analyzeMultiDatasetJoin(leftDatasetId, rightDatasetId) {
+    return this.request("/api/ai/multi-dataset/analyze-join", {
+      method: "POST",
+      body: JSON.stringify({ left_dataset_id: leftDatasetId, right_dataset_id: rightDatasetId })
+    });
+  },
+
+  // Vyapar Billing & Smart POS
+  posDashboard() {
+    return this.request("/api/pos/dashboard");
+  },
+  posGetSettings() {
+    return this.request("/api/pos/settings");
+  },
+  posUpdateSettings(payload) {
+    return this.request("/api/pos/settings", { method: "PUT", body: JSON.stringify(payload) });
+  },
+  posListProducts(params = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return this.request(`/api/pos/products${qs ? `?${qs}` : ""}`);
+  },
+  posCreateProduct(payload) {
+    return this.request("/api/pos/products", { method: "POST", body: JSON.stringify(payload) });
+  },
+  posUpdateProduct(id, payload) {
+    return this.request(`/api/pos/products/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+  posDeleteProduct(id) {
+    return this.request(`/api/pos/products/${id}`, { method: "DELETE" });
+  },
+  posUploadProductImage(id, file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    return this.request(`/api/pos/products/${id}/image`, { method: "POST", body: fd });
+  },
+  posSyncFromInventory() {
+    return this.request("/api/pos/products/sync-from-inventory", { method: "POST" });
+  },
+  posResetProducts() {
+    return this.request("/api/pos/products/reset", { method: "POST" });
+  },
+  posAutoFetchImages(refreshOnline = false) {
+    return this.request(`/api/pos/products/auto-fetch-images?refresh_online=${refreshOnline ? "true" : "false"}`, { method: "POST" });
+  },
+  resetInventory() {
+    invalidateApiCache();
+    return this.request("/api/inventory/reset", { method: "POST" });
+  },
+  posExcelSources() {
+    return this.request("/api/pos/excel/sources");
+  },
+  posExcelPreview(formData) {
+    return this.request("/api/pos/excel/preview", { method: "POST", body: formData });
+  },
+  posExcelApply(formData) {
+    return this.request("/api/pos/excel/apply", { method: "POST", body: formData });
+  },
+  posExcelHistory() {
+    return this.request("/api/pos/excel/history");
+  },
+  posStockAdjust(payload) {
+    return this.request("/api/pos/stock/adjust", { method: "POST", body: JSON.stringify(payload) });
+  },
+  posStockMovements(productId = "") {
+    return this.request(`/api/pos/stock/movements${productId ? `?product_id=${productId}` : ""}`);
+  },
+  posListCustomers(search = "") {
+    return this.request(`/api/pos/customers${search ? `?search=${encodeURIComponent(search)}` : ""}`);
+  },
+  posCreateCustomer(payload) {
+    return this.request("/api/pos/customers", { method: "POST", body: JSON.stringify(payload) });
+  },
+  posCustomerHistory(customerId) {
+    return this.request(`/api/pos/customers/${customerId}/history`);
+  },
+  posCreateBill(payload) {
+    return this.request("/api/pos/bills", { method: "POST", body: JSON.stringify(payload) });
+  },
+  posListBills(params = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return this.request(`/api/pos/bills${qs ? `?${qs}` : ""}`);
+  },
+  posGetBill(billId) {
+    return this.request(`/api/pos/bills/${billId}`);
+  },
+  posRecordPayment(billId, payload) {
+    return this.request(`/api/pos/bills/${billId}/payment`, { method: "POST", body: JSON.stringify(payload) });
+  },
+  posCancelBill(billId, payload) {
+    return this.request(`/api/pos/bills/${billId}/cancel`, { method: "POST", body: JSON.stringify(payload) });
+  },
+  async posDownloadBillPdf(billId, format = "a4", billNumber = "Invoice") {
+    const token = this.getToken();
+    const bizId = this.getActiveBusinessId();
+    const headers = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    if (bizId) headers["X-Business-Id"] = bizId;
+    const resp = await fetch(`${API_BASE}/api/pos/bills/${billId}/pdf?format=${format}`, { headers });
+    if (!resp.ok) throw new Error(`Failed to generate PDF (${resp.status})`);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${billNumber}_${format}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+  posGetWhatsappShare(billId) {
+    return this.request(`/api/pos/bills/${billId}/whatsapp`);
+  },
+  posListMenu() {
+    return this.request("/api/pos/menu");
+  },
+  posCreateMenuItem(payload) {
+    return this.request("/api/pos/menu", { method: "POST", body: JSON.stringify(payload) });
+  },
+  posUpdateMenuItem(id, payload) {
+    return this.request(`/api/pos/menu/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+  posDeleteMenuItem(id) {
+    return this.request(`/api/pos/menu/${id}`, { method: "DELETE" });
+  },
+  posUploadMenuImage(id, file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    return this.request(`/api/pos/menu/${id}/image`, { method: "POST", body: fd });
+  },
+  posGetMenuQr() {
+    return this.request("/api/pos/menu/qr");
+  },
+  posListOrders(statusFilter = "ALL") {
+    return this.request(`/api/pos/orders?status_filter=${statusFilter}`);
+  },
+  posUpdateOrderStatus(orderId, status) {
+    return this.request(`/api/pos/orders/${orderId}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+  },
+  posConvertOrderToBill(orderId) {
+    return this.request(`/api/pos/orders/${orderId}/convert-to-bill`, { method: "POST" });
+  },
+  async posPublicMenu(businessId) {
+    const resp = await fetch(`${API_BASE}/api/pos/public/menu/${businessId}`);
+    if (!resp.ok) throw new Error("Restaurant menu not found");
+    return resp.json();
+  },
+  async posSubmitPublicOrder(businessId, payload) {
+    const resp = await fetch(`${API_BASE}/api/pos/public/orders/${businessId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || "Could not submit order");
+    return data;
   }
 };

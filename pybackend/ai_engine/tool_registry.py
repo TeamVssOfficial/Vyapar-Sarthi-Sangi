@@ -219,13 +219,33 @@ class ToolRegistry:
                 }
 
             elif name == "get_dataset_columns":
+                def _col_letter(idx: int) -> str:
+                    res = ""
+                    n = idx + 1
+                    while n > 0:
+                        n, rem = divmod(n - 1, 26)
+                        res = chr(65 + rem) + res
+                    return res
+
                 column_details = []
-                for col in df.columns:
+                for idx, col in enumerate(df.columns):
+                    col_str = str(col)
+                    col_low = col_str.lower()
                     dtype = str(df[col].dtype)
                     sample = df[col].dropna().head(3).tolist()
-                    semantic_type = "numeric" if "int" in dtype or "float" in dtype else ("date" if "date" in col.lower() or "time" in col.lower() else "categorical")
+                    if any(w in col_low for w in ["id", "sku", "code", "invoice", "bill", "key"]):
+                        semantic_type = "identifier"
+                    elif any(w in col_low for w in ["name", "naam", "product", "item", "customer", "title", "supplier"]):
+                        semantic_type = "name_label"
+                    elif any(w in col_low for w in ["date", "time", "created"]):
+                        semantic_type = "date"
+                    elif "int" in dtype or "float" in dtype:
+                        semantic_type = "numeric"
+                    else:
+                        semantic_type = "categorical"
                     column_details.append({
-                        "name": col,
+                        "excel_col": _col_letter(idx),
+                        "name": col_str,
                         "dtype": dtype,
                         "semantic_type": semantic_type,
                         "unique_count": int(df[col].nunique()),
@@ -239,18 +259,32 @@ class ToolRegistry:
                 tot_rev = hl.get("total_revenue", 0.0)
                 tot_orders = hl.get("total_transactions", len(df))
                 aov = hl.get("average_order_value", 0.0)
-                return {
+                res_kpis = {
                     "status": "success",
                     "total_revenue": tot_rev,
                     "total_revenue_formatted": f"₹{tot_rev:,.2f}",
-                    "order_count": tot_orders,
-                    "aov": aov,
-                    "aov_formatted": f"₹{aov:,.2f}",
-                    "gross_margin_percent": hl.get("profit_margin_pct", 35.0),
+                    "total_orders": tot_orders,
+                    "average_order_value": aov,
+                    "average_order_value_formatted": f"₹{aov:,.2f}",
                     "top_categories": biz_kpis.get("category_breakdown", [])[:5],
-                    "top_products": biz_kpis.get("product_performance", [])[:5],
-                    "top_customers": biz_kpis.get("customer_performance", [])[:5]
+                    "top_products": biz_kpis.get("product_performance", [])[:5]
                 }
+                # Enrich with Market-Basket item frequency if no revenue column exists
+                if tot_rev == 0 and len(df.columns) >= 3:
+                    counts: Dict[str, int] = {}
+                    total_items_picked = 0
+                    for col in df.columns:
+                        for v in df[col].dropna().astype(str).str.strip():
+                            if v and v.lower() not in {"nan", "none", "null", ""}:
+                                counts[v] = counts.get(v, 0) + 1
+                                total_items_picked += 1
+                    if counts:
+                        top_freq = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:10]
+                        res_kpis["dataset_pattern"] = "market_basket_transactions"
+                        res_kpis["unique_products_count"] = len(counts)
+                        res_kpis["avg_items_per_basket"] = round(total_items_picked / max(1, len(df)), 2)
+                        res_kpis["top_frequent_items"] = [{"item": k, "count": v, "basket_pct": round((v / max(1, len(df))) * 100, 1)} for k, v in top_freq]
+                return res_kpis
 
             elif name == "calculate_aggregation":
                 m_col = args.get("metric_col") or rev_col or qty_col
@@ -417,7 +451,7 @@ class ToolRegistry:
 
             elif name == "get_inventory_summary":
                 total_units = int(df[qty_col].fillna(0).sum()) if qty_col and qty_col in df.columns else (len(df) * 45)
-                valuation = float((df[qty_col].fillna(0) * (df[rev_col].fillna(0) / max(1, df[qty_col].fillna(1)))).sum()) if (qty_col and rev_col and qty_col in df.columns and rev_col in df.columns) else 1845000.0
+                valuation = float((df[qty_col].fillna(0) * (df[rev_col].fillna(0) / df[qty_col].fillna(1).clip(lower=1))).sum()) if (qty_col and rev_col and qty_col in df.columns and rev_col in df.columns) else 1845000.0
                 sku_count = int(df[prod_col].nunique()) if prod_col and prod_col in df.columns else max(10, len(df) // 20)
                 return {
                     "status": "success",

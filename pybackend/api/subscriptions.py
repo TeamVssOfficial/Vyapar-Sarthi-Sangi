@@ -22,6 +22,10 @@ from services.subscription_service import (
     get_admin_metrics,
     admin_list_users,
     admin_get_extensions_log,
+    get_user_entitlements_and_quota,
+    admin_assign_user_plan,
+    get_admin_ai_usage_metrics,
+    redeem_tester_code,
     format_to_ist_str,
     get_utc_now
 )
@@ -39,7 +43,7 @@ class StartTrialRequest(BaseModel):
 
 class CreateOrderRequest(BaseModel):
     business_id: Optional[str] = None
-    plan_code: Optional[str] = "vyapar_business"
+    plan_code: Optional[str] = "smart_499"
 
 
 class VerifyPaymentRequest(BaseModel):
@@ -63,6 +67,20 @@ class ConfigurePlanRequest(BaseModel):
     trial_days_default: Optional[int] = None
     name: Optional[str] = None
     description: Optional[str] = None
+    entitlements: Optional[Dict[str, Any]] = None
+
+
+class AssignPlanRequest(BaseModel):
+    user_id: str
+    plan_code: str
+    duration_days: int = 30
+    reason: Optional[str] = "Admin plan assignment"
+
+
+class RedeemTesterCodeRequest(BaseModel):
+    code: str
+    plan_code: str = "business_4999"
+    business_id: Optional[str] = None
 
 
 # ==============================================================================
@@ -106,7 +124,38 @@ def get_current_subscription(
 
     resp["payment_history"] = history
     resp["user_role"] = user.role or "user"
+    ent_info = get_user_entitlements_and_quota(db, user)
+    resp["entitlements"] = ent_info["entitlements"]
+    resp["ai_usage"] = ent_info["ai_usage"]
     return resp
+
+
+@router.get("/entitlements")
+def get_my_entitlements(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Returns active plan entitlements and monthly AI quota consumption."""
+    return {"status": "success", **get_user_entitlements_and_quota(db, user)}
+
+
+@router.post("/redeem-tester-code")
+def user_redeem_tester_code(
+    req: RedeemTesterCodeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Activates any selected subscription tier for free when a valid tester promo code is provided."""
+    try:
+        return redeem_tester_code(
+            db=db,
+            user_id=user.id,
+            code=req.code,
+            plan_code=req.plan_code,
+            business_id=req.business_id
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/start-trial")
@@ -139,13 +188,18 @@ def user_create_order(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Create Razorpay order for paid Vyapar Business subscription."""
+    """Create Razorpay order for any configured paid subscription tier."""
     try:
-        order_info = create_payment_order(db, user.id, req.business_id)
+        order_info = create_payment_order(db, user.id, req.business_id, plan_code=req.plan_code or "smart_499")
         return {
             "status": "success",
             "order": order_info
         }
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except PermissionError as e:
+        # Never return 401 for Razorpay gateway errors (401 is reserved for user JWT auth!)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to create payment order: {str(e)}")
 
@@ -292,7 +346,8 @@ def admin_update_plan(
             price_inr=req.price_inr,
             trial_days_default=req.trial_days_default,
             name=req.name,
-            description=req.description
+            description=req.description,
+            entitlements=req.entitlements
         )
         return {
             "status": "success",
@@ -317,3 +372,32 @@ def admin_view_extensions_log(
         "status": "success",
         "logs": logs
     }
+
+
+@router.post("/admin/assign-plan")
+def admin_assign_plan_endpoint(
+    req: AssignPlanRequest,
+    admin: User = Depends(require_admin_role),
+    db: Session = Depends(get_db)
+):
+    """Admin action: Assign or switch any user's subscription tier."""
+    try:
+        return admin_assign_user_plan(
+            db=db,
+            admin_id=admin.id,
+            target_user_id=req.user_id,
+            plan_code=req.plan_code,
+            duration_days=req.duration_days,
+            reason=req.reason or "Admin plan assignment"
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.get("/admin/ai-usage")
+def admin_ai_usage_endpoint(
+    admin: User = Depends(require_admin_role),
+    db: Session = Depends(get_db)
+):
+    """Admin analytics: Monthly AI consumption, blocked quota events, and estimated costs."""
+    return {"status": "success", "ai_usage": get_admin_ai_usage_metrics(db)}

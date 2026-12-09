@@ -24,20 +24,41 @@ CORE PRINCIPLES:
         if df is None or df.empty:
             return "No active dataset loaded in the current workspace."
 
-        cols = df.columns.tolist()
+        cols = [str(c) for c in df.columns.tolist()]
         row_count = len(df)
         col_count = len(cols)
-        numeric_cols = df.select_dtypes(include=["number"]).columns.tolist()
+        numeric_cols = [str(c) for c in df.select_dtypes(include=["number"]).columns.tolist()]
         missing_count = int(df.isnull().sum().sum())
+
+        col_roles = []
+        for idx, c in enumerate(df.columns[:25]):
+            cl = str(c).lower()
+            role = "General"
+            if any(w in cl for w in ["id", "sku", "code", "invoice", "bill", "key"]):
+                role = "ID / Code"
+            elif any(w in cl for w in ["name", "naam", "product", "item", "customer", "title", "supplier"]):
+                role = "Name / Label"
+            elif any(w in cl for w in ["price", "rate", "mrp", "amount", "revenue", "sales", "cost", "total"]):
+                role = "Price / Amount"
+            elif any(w in cl for w in ["qty", "quantity", "stock", "units"]):
+                role = "Quantity / Stock"
+            elif any(w in cl for w in ["date", "time", "created"]):
+                role = "Date / Time"
+            elif any(w in cl for w in ["cat", "type", "group"]):
+                role = "Category"
+            sample_vals = df[c].dropna().head(2).tolist()
+            col_roles.append(f"Col {idx+1} ('{c}'): {role} | samples={sample_vals}")
 
         sample_preview = df.head(3).to_dict(orient="records")
 
         return f"""
 DATASET PROFILE ({dataset_name}):
 - Total Rows: {row_count:,}
-- Total Columns: {col_count} ({', '.join(cols[:15])}{'...' if len(cols) > 15 else ''})
+- Total Columns: {col_count} ({', '.join(cols[:20])}{'...' if len(cols) > 20 else ''})
 - Numeric Columns: {', '.join(numeric_cols[:10])}
 - Missing Cells: {missing_count}
+- Column Map & Semantic Roles:
+  {chr(10) + '  '.join(col_roles)}
 - Sample Rows Snapshot: {sample_preview}
 """
 

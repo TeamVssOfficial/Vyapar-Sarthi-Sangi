@@ -2,13 +2,21 @@
 .env
 .env.*
 *.env
+pybackend/.env
+backend/.env
+*.pem
+*.key
 
-# Data Files & Spreadsheets (Confidential Business Data)
+# Data Files, Documents & Spreadsheets (Confidential Business Data)
 *.csv
 *.tsv
 *.xlsx
 *.xls
+*.pdf
+*.log
 storage/
+tmp/
+temp/
 *.enc
 
 # Databases

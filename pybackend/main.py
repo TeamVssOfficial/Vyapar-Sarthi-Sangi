@@ -33,6 +33,7 @@ from api import finance
 from api import excel_integration
 from api import auto_agent
 from api import subscriptions
+from api import pos
 
 
 @asynccontextmanager
@@ -77,6 +78,7 @@ app.include_router(finance.router)
 app.include_router(excel_integration.router)
 app.include_router(auto_agent.router)
 app.include_router(subscriptions.router)
+app.include_router(pos.router)
 
 # Middleware to prevent stale browser caching of frontend static assets
 @app.middleware("http")

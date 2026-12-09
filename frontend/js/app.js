@@ -15,6 +15,9 @@ import { renderReports } from "./views/reports.js";
 import { renderSettings } from "./views/settings.js";
 import { renderSubscription } from "./views/subscription.js";
 import { renderAdminSubscriptions } from "./views/admin_subscriptions.js";
+import { renderPOSBilling } from "./views/pos_billing.js";
+import { renderQRMenu } from "./views/qr_menu.js";
+import { mountContextualAICopilot, updateCopilotModule } from "./components/ai_copilot.js";
 
 const routes = {
   "": renderAutoAnalyst,
@@ -28,6 +31,8 @@ const routes = {
   "#bi-dashboard": renderBIDashboard,
   "#business-intelligence": renderBIDashboard,
   "#inventory": renderInventory,
+  "#pos-billing": renderPOSBilling,
+  "#pos": renderPOSBilling,
   "#finance": renderFinance,
   "#ai-assistant": renderAIAssistant,
   "#ai-analyst": renderAIAssistant,
@@ -579,6 +584,8 @@ function setupGlobalModals() {
     const password = document.getElementById("auth-reg-password")?.value;
     const confirm = document.getElementById("auth-reg-confirm")?.value;
     const biz = document.getElementById("auth-reg-biz")?.value?.trim();
+    const referralCode = document.getElementById("auth-reg-referral")?.value?.trim();
+    const planCode = document.getElementById("auth-reg-plan")?.value || "business_4999";
     const terms = document.getElementById("auth-reg-terms")?.checked;
     const submitBtn = document.getElementById("btn-submit-direct-reg");
 
@@ -601,7 +608,9 @@ function setupGlobalModals() {
         email,
         password,
         confirm_password: confirm,
-        business_name: biz || `${name}'s Enterprise`
+        business_name: biz || `${name}'s Enterprise`,
+        referral_code: referralCode || null,
+        plan_code: planCode
       });
 
       if (data.status === "otp_required") {
@@ -1015,6 +1024,19 @@ export async function handleRoute() {
     } else {
       document.body.classList.remove("is-os-desktop");
     }
+    mountContextualAICopilot();
+    updateCopilotModule(hash);
+  }
+
+  // Public No-Login QR Digital Menu Route
+  if (hash.startsWith("#qr-menu/")) {
+    document.body.classList.add("is-landing");
+    const mainContent = document.getElementById("main-view-container");
+    if (mainContent) {
+      const bizId = hash.split("/")[1];
+      await renderQRMenu(mainContent, bizId);
+    }
+    return;
   }
 
   // Authentication check for protected areas (Landing, Auto-Analyst, Overview are open for seamless onboarding)
